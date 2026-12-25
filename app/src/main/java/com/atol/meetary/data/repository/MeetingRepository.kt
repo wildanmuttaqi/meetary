@@ -53,6 +53,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -318,7 +321,7 @@ class MeetingRepository(
                 resultDetail = "$resolvedTitle · ${result.mindMapRoot.children.size} cabang utama siap dibuka"
             )
         }.onFailure { err ->
-            val errMsg = err.localizedMessage ?: "Failed to analyze document"
+            val errMsg = diagnoseGeminiError(err, settings.modelId)
             dao.updateDocumentBreakdown(
                 existing.copy(
                     status = DocumentBreakdownStatus.FAILED,
@@ -424,10 +427,69 @@ class MeetingRepository(
     fun observeAllTimeTokenUsage(): Flow<TokenUsageAggregate> = dao.observeAllTimeTokenUsage()
 
     fun observeTodayRequestCountForModel(modelId: String): Flow<Int> =
-        dao.observeRequestCountForModelSince(modelId, startOfTodayMillis())
+        dao.observeRequestCountForModelSince(normalizeModelId(modelId), startOfTodayMillis())
 
     fun observeLastMinuteRequestCountForModel(modelId: String): Flow<Int> =
-        dao.observeRequestCountForModelSince(modelId, System.currentTimeMillis() - 60_000L)
+        observeLiveUsageForModel(modelId).map { it.requestsLastMinute }
+
+    // Real-time per-model usage (RPD, RPM, TPM, today tokens) with a 2s rolling clock ticker.
+    fun observeLiveUsageForModel(modelId: String): Flow<ModelLiveUsage> {
+        val cleanModel = normalizeModelId(modelId)
+        val clockFlow = flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(2_000L)
+            }
+        }
+        return combine(
+            dao.observeTokenUsageRowsSince(startOfTodayMillis()),
+            clockFlow
+        ) { rows, now ->
+            val startOfToday = startOfTodayMillis()
+            val minuteCutoff = now - 60_000L
+            val modelRows = rows.filter {
+                normalizeModelId(it.modelId).equals(cleanModel, ignoreCase = true) &&
+                    it.createdAtMillis >= startOfToday
+            }
+            val minuteRows = modelRows.filter { it.createdAtMillis >= minuteCutoff }
+            ModelLiveUsage(
+                requestsToday = modelRows.size,
+                tokensToday = modelRows.sumOf { it.totalTokens.toLong() },
+                requestsLastMinute = minuteRows.size,
+                tokensLastMinute = minuteRows.sumOf { it.totalTokens.toLong() }
+            )
+        }
+    }
+
+    fun observeTodayRequestCountsByModel(): Flow<Map<String, Int>> {
+        return dao.observeTokenUsageRowsSince(startOfTodayMillis()).map { rows ->
+            val startOfToday = startOfTodayMillis()
+            rows.filter { it.createdAtMillis >= startOfToday }
+                .groupingBy { normalizeModelId(it.modelId).lowercase() }
+                .eachCount()
+        }
+    }
+
+    suspend fun getLiveUsageSnapshotForModel(modelId: String): ModelLiveUsage {
+        val cleanModel = normalizeModelId(modelId)
+        val now = System.currentTimeMillis()
+        val minuteCutoff = now - 60_000L
+        val rows = dao.getTokenUsageRowsForModelSince(cleanModel, startOfTodayMillis())
+        val minuteRows = rows.filter { it.createdAtMillis >= minuteCutoff }
+        return ModelLiveUsage(
+            requestsToday = rows.size,
+            tokensToday = rows.sumOf { it.totalTokens.toLong() },
+            requestsLastMinute = minuteRows.size,
+            tokensLastMinute = minuteRows.sumOf { it.totalTokens.toLong() }
+        )
+    }
+
+    suspend fun diagnoseGeminiError(error: Throwable, modelId: String): String {
+        val cleanModel = normalizeModelId(modelId)
+        val usage = runCatching { getLiveUsageSnapshotForModel(cleanModel) }.getOrDefault(ModelLiveUsage())
+        val modelMeta = GeminiModelCatalog.findById(cleanModel)
+        return formatGeminiErrorDiagnosis(error, cleanModel, usage, modelMeta)
+    }
 
     suspend fun fetchAvailableModels(apiKeyOverride: String = ""): Result<List<GeminiModelOption>> {
         val key = apiKeyOverride.trim().ifEmpty { apiKeyVault.getApiKey() }
@@ -940,6 +1002,8 @@ class MeetingRepository(
             )
             dao.insertQa(entity)
             entity
+        }.recoverCatching { err ->
+            throw IllegalStateException(diagnoseGeminiError(err, settings.modelId), err)
         }
     }
 
@@ -1005,6 +1069,8 @@ class MeetingRepository(
 
             dao.replaceSummaryAndActionItems(updatedMeeting, mergedActions)
             edited.changeSummary.trim().ifBlank { "Ringkasan dan daftar tugas diperbarui oleh AI." }
+        }.recoverCatching { err ->
+            throw IllegalStateException(diagnoseGeminiError(err, settings.modelId), err)
         }
     }
 
@@ -1181,7 +1247,7 @@ class MeetingRepository(
             )
             true
         }.getOrElse { error ->
-            markChunkFailed(chunk, error.localizedMessage ?: "Failed to analyze chunk")
+            markChunkFailed(chunk, diagnoseGeminiError(error, modelId))
             false
         }
     }
@@ -1310,7 +1376,7 @@ class MeetingRepository(
             )
             true
         }.getOrElse { error ->
-            val errMsg = error.localizedMessage ?: "Failed to generate final summary"
+            val errMsg = diagnoseGeminiError(error, modelId)
             dao.updateMeetingStatus(
                 meetingId = meeting.id,
                 status = MeetingStatus.ATTENTION_NEEDED,
@@ -1332,16 +1398,16 @@ class MeetingRepository(
         operation: TokenOperation,
         report: TokenUsageReport
     ) {
-        if (report.totalTokens <= 0 && report.promptTokens <= 0 && report.outputTokens <= 0) return
+        val cleanModel = normalizeModelId(modelId)
         dao.insertTokenUsage(
             TokenUsageEntity(
                 id = UUID.randomUUID().toString(),
                 meetingId = meetingId,
-                modelId = modelId,
+                modelId = cleanModel,
                 operation = operation,
-                promptTokens = report.promptTokens,
-                outputTokens = report.outputTokens,
-                totalTokens = report.totalTokens,
+                promptTokens = report.promptTokens.coerceAtLeast(0),
+                outputTokens = report.outputTokens.coerceAtLeast(0),
+                totalTokens = report.totalTokens.coerceAtLeast(0),
                 createdAtMillis = System.currentTimeMillis()
             )
         )
@@ -1397,6 +1463,80 @@ class MeetingRepository(
 
     companion object {
         private const val CHUNK_SYNC_WORK_NAME = "meetary_chunk_sync"
+
+        internal fun normalizeModelId(modelId: String): String =
+            modelId.trim().removePrefix("models/").ifEmpty { GeminiModelCatalog.DEFAULT_MODEL_ID }
+
+        internal fun formatCompactTokens(tokens: Long): String = when {
+            tokens >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", tokens / 1_000_000.0)
+            tokens >= 1_000L -> String.format(java.util.Locale.US, "%.1fK", tokens / 1_000.0)
+            else -> tokens.toString()
+        }
+
+        internal fun formatGeminiErrorDiagnosis(
+            error: Throwable,
+            modelId: String,
+            usage: ModelLiveUsage,
+            modelMeta: GeminiModelOption
+        ): String {
+            val apiError = error as? GeminiApiException
+            val rawMessage = error.localizedMessage.orEmpty()
+            val statusCode = apiError?.statusCode ?: Regex("""HTTP\s+(\d{3})""").find(rawMessage)
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+            val rpdPart = modelMeta.rpdLimit?.let { "${usage.requestsToday}/$it RPD" }
+                ?: "${usage.requestsToday} req hari ini"
+            val rpmPart = modelMeta.rpmLimit?.let { "${usage.requestsLastMinute}/$it RPM" }
+                ?: "${usage.requestsLastMinute} req/mnt"
+            val tpmPart = modelMeta.tpmLimit?.let {
+                "${formatCompactTokens(usage.tokensLastMinute)}/${modelMeta.tpmLimitLabel}"
+            } ?: "${formatCompactTokens(usage.tokensLastMinute)} tok/mnt"
+            val usageSummary = "Pemakaian lokal ($modelId): $rpdPart | $rpmPart | $tpmPart."
+
+            return when {
+                statusCode == 429 || rawMessage.contains("rate limit", ignoreCase = true) ||
+                    rawMessage.contains("quota", ignoreCase = true) -> {
+                    val rpdExceeded = modelMeta.rpdLimit != null && usage.requestsToday >= modelMeta.rpdLimit
+                    val rpmExceeded = modelMeta.rpmLimit != null && usage.requestsLastMinute >= modelMeta.rpmLimit
+                    val tpmExceeded = modelMeta.tpmLimit != null && usage.tokensLastMinute >= modelMeta.tpmLimit
+                    val retrySec = Regex("""retry\s+in\s+(\d+(?:\.\d+)?)s""", RegexOption.IGNORE_CASE)
+                        .find(rawMessage)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toInt()
+                    val waitHint = if (retrySec != null && retrySec > 0) " Coba lagi dalam ~$retrySec detik." else ""
+
+                    val cause = when {
+                        rpdExceeded -> "Kuota harian (RPD) model $modelId di perangkat ini sudah penuh. Ganti ke model lain di Pengaturan atau tunggu reset harian."
+                        tpmExceeded -> "Batas token per menit (TPM) terlampaui karena ukuran transkrip/audio cukup panjang. Tunggu 1 menit lalu coba lagi."
+                        rpmExceeded -> "Batas permintaan per menit (RPM) tercapai. Tunggu sekitar 1 menit lalu coba lagi."
+                        else -> "Rate limit dari Google AI Studio (HTTP 429). Kemungkinan kuota juga terpakai dari perangkat lain, token request besar, atau batas burst Free Tier sedang aktif.$waitHint"
+                    }
+                    "$cause\n$usageSummary"
+                }
+
+                statusCode == 503 || rawMessage.contains("high demand", ignoreCase = true) ||
+                    rawMessage.contains("overloaded", ignoreCase = true) -> {
+                    "Server Google AI untuk model $modelId sedang padat (HTTP 503). Ini gangguan trafik sementara dari Google, bukan kuota Anda habis. Silakan coba lagi sebentar atau pindah sementara ke model lain di Pengaturan.\n$usageSummary"
+                }
+
+                statusCode == 401 || statusCode == 403 -> {
+                    "API Key ditolak oleh Google AI Studio (HTTP $statusCode). Periksa kembali kunci API di Pengaturan."
+                }
+
+                statusCode == 404 -> {
+                    "Model $modelId tidak ditemukan atau tidak tersedia di akun Anda (HTTP 404). Pilih model aktif lain di Pengaturan."
+                }
+
+                statusCode == 400 -> {
+                    "Permintaan ditolak oleh Gemini (HTTP 400). Cek ukuran input atau format file. Detail: ${rawMessage.take(160)}"
+                }
+
+                error is java.net.SocketTimeoutException || error is java.net.UnknownHostException ||
+                    error is java.io.IOException && statusCode == null -> {
+                    "Koneksi ke server Gemini terputus atau timeout. Periksa jaringan internet lalu coba lagi."
+                }
+
+                else -> rawMessage.ifBlank { "Gagal menghubungi Gemini. Silakan coba lagi." }
+            }
+        }
 
         internal fun computeMinChunkSpacingMillis(rpmLimit: Int?): Long {
             if (rpmLimit == null || rpmLimit <= 0) return 2_500L
@@ -1457,6 +1597,13 @@ class MeetingRepository(
         }
     }
 }
+
+data class ModelLiveUsage(
+    val requestsToday: Int = 0,
+    val tokensToday: Long = 0L,
+    val requestsLastMinute: Int = 0,
+    val tokensLastMinute: Long = 0L
+)
 
 object SummaryMarkdownFormatter {
     fun format(details: MeetingWithDetails): String = buildString {

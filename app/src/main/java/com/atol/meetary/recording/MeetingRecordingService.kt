@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.atol.meetary.MainActivity
 import com.atol.meetary.MeetaryApp
@@ -413,12 +415,31 @@ class MeetingRecordingService : Service() {
 
         val statusLabel = if (isPaused) "Rekaman dijeda" else "Merekam di latar belakang"
         val elapsedLabel = MeetingRepository.formatTimestamp(totalElapsedMillis)
+        val badgeText = if (isPaused) "Dijeda" else "Rekaman aktif"
+        val titleText = activeMeetingTitle.ifBlank { getString(R.string.app_name) }
+        val detailText = "$statusLabel · $elapsedLabel · Segmen #$chunkSequenceIndex"
+
+        val compactViews = RemoteViews(packageName, R.layout.notification_meetary_processing_compact).apply {
+            setTextViewText(R.id.notif_stage_badge, badgeText)
+            setTextViewText(R.id.notif_title, titleText)
+            setTextViewText(R.id.notif_detail, detailText)
+        }
+        val expandedViews = RemoteViews(packageName, R.layout.notification_meetary_result).apply {
+            setTextViewText(R.id.notif_status_tag, badgeText)
+            setTextColor(R.id.notif_status_tag, if (isPaused) Color.parseColor("#D97706") else Color.parseColor("#D9412C"))
+            setTextViewText(R.id.notif_title, titleText)
+            setTextViewText(R.id.notif_detail, detailText)
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_meetary_mic)
-            .setContentTitle(activeMeetingTitle.ifBlank { getString(R.string.app_name) })
-            .setContentText("$statusLabel · $elapsedLabel · Segmen #$chunkSequenceIndex")
-            .setSubText(if (isPaused) "Dijeda" else "Rekaman aktif")
+            .setSmallIcon(R.drawable.ic_stat_meetary_logo)
+            .setColor(Color.parseColor("#D9412C"))
+            .setContentTitle(titleText)
+            .setContentText(detailText)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
+            .setSubText(badgeText)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

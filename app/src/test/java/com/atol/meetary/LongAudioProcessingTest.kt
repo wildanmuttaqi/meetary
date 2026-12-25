@@ -6,8 +6,12 @@ import com.atol.meetary.data.local.AudioChunkEntity
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.SummaryLanguage
+import com.atol.meetary.data.remote.GeminiApiException
+import com.atol.meetary.data.remote.GeminiModelCatalog
+import com.atol.meetary.data.remote.GeminiModelOption
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.data.repository.ModelLiveUsage
 import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.recording.AudioImportChunker
 import org.junit.Assert.assertEquals
@@ -219,5 +223,47 @@ class LongAudioProcessingTest {
             durationText = "08:15"
         )
         assertEquals("25 Des 2026, 20:27  ·  Durasi 08:15", withoutLocation)
+    }
+
+    @Test
+    fun errorDiagnosis_identifiesRateLimitRootCauseFromLocalUsage() {
+        val modelMeta = GeminiModelCatalog.findById("gemini-flash-lite-latest")
+        assertEquals(250_000L, GeminiModelOption.parseTpmLimit(modelMeta.tpmLimitLabel))
+
+        val rpdFull = MeetingRepository.formatGeminiErrorDiagnosis(
+            error = GeminiApiException(429, "HTTP 429: Quota exceeded"),
+            modelId = modelMeta.id,
+            usage = ModelLiveUsage(requestsToday = 500, tokensToday = 1_200_000, requestsLastMinute = 2, tokensLastMinute = 8_000),
+            modelMeta = modelMeta
+        )
+        assertTrue(rpdFull.contains("Kuota harian (RPD)"))
+        assertTrue(rpdFull.contains("500/500 RPD"))
+
+        val rpmFull = MeetingRepository.formatGeminiErrorDiagnosis(
+            error = GeminiApiException(429, "HTTP 429: Rate limit exceeded"),
+            modelId = modelMeta.id,
+            usage = ModelLiveUsage(requestsToday = 20, tokensToday = 40_000, requestsLastMinute = 15, tokensLastMinute = 25_000),
+            modelMeta = modelMeta
+        )
+        assertTrue(rpmFull.contains("permintaan per menit (RPM)"))
+        assertTrue(rpmFull.contains("15/15 RPM"))
+
+        val tpmFull = MeetingRepository.formatGeminiErrorDiagnosis(
+            error = GeminiApiException(429, "HTTP 429: Resource exhausted"),
+            modelId = modelMeta.id,
+            usage = ModelLiveUsage(requestsToday = 10, tokensToday = 280_000, requestsLastMinute = 4, tokensLastMinute = 260_000),
+            modelMeta = modelMeta
+        )
+        assertTrue(tpmFull.contains("token per menit (TPM)"))
+
+        val highDemand503 = MeetingRepository.formatGeminiErrorDiagnosis(
+            error = GeminiApiException(503, "HTTP 503: This model is currently experiencing high demand."),
+            modelId = modelMeta.id,
+            usage = ModelLiveUsage(requestsToday = 14, tokensToday = 53_510, requestsLastMinute = 1, tokensLastMinute = 4_200),
+            modelMeta = modelMeta
+        )
+        assertTrue(highDemand503.contains("HTTP 503"))
+        assertTrue(highDemand503.contains("bukan kuota Anda habis"))
+        assertTrue(highDemand503.contains("14/500 RPD"))
     }
 }

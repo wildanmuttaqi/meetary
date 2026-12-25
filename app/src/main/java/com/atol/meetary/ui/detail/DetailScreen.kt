@@ -1885,8 +1885,12 @@ fun DetailScreen(
                                             Column(modifier = Modifier.padding(14.dp)) {
                                                 OutlinedTextField(
                                                     value = askQuestionDraft,
-                                                    onValueChange = { askQuestionDraft = it },
+                                                    onValueChange = {
+                                                        askQuestionDraft = it
+                                                        if (askError != null) viewModel.clearAskError()
+                                                    },
                                                     modifier = Modifier.fillMaxWidth(),
+                                                    enabled = !isAsking,
                                                     placeholder = {
                                                         Text(text = strings.askPlaceholder, color = colors.inkMuted)
                                                     },
@@ -1908,8 +1912,9 @@ fun DetailScreen(
                                                     Button(
                                                         onClick = {
                                                             val q = askQuestionDraft.trim()
-                                                            askQuestionDraft = ""
-                                                            viewModel.askQuestion(q)
+                                                            viewModel.askQuestion(q) {
+                                                                askQuestionDraft = ""
+                                                            }
                                                         },
                                                         enabled = !isAsking && askQuestionDraft.isNotBlank(),
                                                         shape = RoundedCornerShape(8.dp),
@@ -1946,7 +1951,22 @@ fun DetailScreen(
                                             EditorialAlertBanner(
                                                 title = strings.statusAttention,
                                                 body = err,
-                                                isError = true
+                                                isError = true,
+                                                actionLabel = if (askQuestionDraft.isNotBlank() && !isAsking) {
+                                                    strings.retryChunkCta
+                                                } else {
+                                                    null
+                                                },
+                                                onAction = if (askQuestionDraft.isNotBlank() && !isAsking) {
+                                                    {
+                                                        val q = askQuestionDraft.trim()
+                                                        viewModel.askQuestion(q) {
+                                                            askQuestionDraft = ""
+                                                        }
+                                                    }
+                                                } else {
+                                                    null
+                                                }
                                             )
                                         }
                                     }

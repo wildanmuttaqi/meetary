@@ -14,6 +14,7 @@ import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.data.remote.ConnectionCheckResult
 import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiModelOption
+import com.atol.meetary.data.repository.ModelLiveUsage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,9 @@ data class SettingsUiState(
     val modelSyncError: String? = null,
     val todayModelRequests: Int = 0,
     val minuteModelRequests: Int = 0,
+    val todayModelTokens: Long = 0L,
+    val minuteModelTokens: Long = 0L,
+    val todayRequestsByModel: Map<String, Int> = emptyMap(),
     val monthlyTokenUsage: TokenUsageAggregate = TokenUsageAggregate(0, 0, 0, 0),
     val allTimeTokenUsage: TokenUsageAggregate = TokenUsageAggregate(0, 0, 0, 0)
 )
@@ -80,9 +84,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     private val rateUsageFlow = container.settingsStore.settingsFlow.flatMapLatest { settings ->
         combine(
-            container.repository.observeTodayRequestCountForModel(settings.modelId),
-            container.repository.observeLastMinuteRequestCountForModel(settings.modelId)
-        ) { today, minute -> today to minute }
+            container.repository.observeLiveUsageForModel(settings.modelId),
+            container.repository.observeTodayRequestCountsByModel()
+        ) { live, byModel -> live to byModel }
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -94,7 +98,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             container.repository.observeMonthlyTokenUsage(),
             container.repository.observeAllTimeTokenUsage()
         ) { m, a -> m to a }
-    ) { settings, keyMeta, modelMeta, (todayReq, minuteReq), (monthly, allTime) ->
+    ) { settings, keyMeta, modelMeta, (liveUsage, todayByModel), (monthly, allTime) ->
         SettingsUiState(
             settings = settings,
             hasApiKey = keyMeta.hasKey,
@@ -105,8 +109,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             isSyncingModels = modelMeta.syncing,
             syncedModelsCount = modelMeta.syncedCount,
             modelSyncError = modelMeta.error,
-            todayModelRequests = todayReq,
-            minuteModelRequests = minuteReq,
+            todayModelRequests = liveUsage.requestsToday,
+            minuteModelRequests = liveUsage.requestsLastMinute,
+            todayModelTokens = liveUsage.tokensToday,
+            minuteModelTokens = liveUsage.tokensLastMinute,
+            todayRequestsByModel = todayByModel,
             monthlyTokenUsage = monthly,
             allTimeTokenUsage = allTime
         )

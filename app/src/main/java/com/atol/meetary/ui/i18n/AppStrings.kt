@@ -179,6 +179,7 @@ interface AppStrings {
     val syncingModelsLabel: String
     val modelsSyncedStatus: (count: Int) -> String
     val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String
+    val rateLimitTokenUsageLabel: (minuteTokens: Long, tpmLabel: String, todayTokens: Long) -> String
     val rateLimitDisclaimer: String
     val customModelLabel: String
     val applyModelCta: String
@@ -516,7 +517,10 @@ object IndonesianStrings : AppStrings {
     override val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String = { today, rpd, minute, rpm ->
         val rpdText = if (rpd != null) "$today/$rpd RPD" else "$today req hari ini"
         val rpmText = if (rpm != null) "$minute/$rpm RPM" else "$minute req/mnt"
-        "Pemakaian lokal: $rpdText  |  $rpmText"
+        "Realtime lokal: $rpdText  |  $rpmText"
+    }
+    override val rateLimitTokenUsageLabel: (minuteTokens: Long, tpmLabel: String, todayTokens: Long) -> String = { minTok, tpmLabel, todayTok ->
+        "Token: $minTok / $tpmLabel (mnt ini)  |  $todayTok token hari ini"
     }
     override val rateLimitDisclaimer = "Acuan batas Free Tier per proyek. Kuota pasti mengikuti dashboard Google AI Studio."
     override val customModelLabel = "Atau masukkan ID model kustom"
@@ -851,7 +855,10 @@ object EnglishStrings : AppStrings {
     override val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String = { today, rpd, minute, rpm ->
         val rpdText = if (rpd != null) "$today/$rpd RPD" else "$today req today"
         val rpmText = if (rpm != null) "$minute/$rpm RPM" else "$minute req/min"
-        "Local usage: $rpdText  |  $rpmText"
+        "Realtime local: $rpdText  |  $rpmText"
+    }
+    override val rateLimitTokenUsageLabel: (minuteTokens: Long, tpmLabel: String, todayTokens: Long) -> String = { minTok, tpmLabel, todayTok ->
+        "Tokens: $minTok / $tpmLabel (this min)  |  $todayTok tokens today"
     }
     override val rateLimitDisclaimer = "Reference Free Tier limits per project. Exact live caps follow your Google AI Studio dashboard."
     override val customModelLabel = "Or enter a custom model ID"

@@ -184,7 +184,7 @@ object EditorialExporter {
             label = "MEETARY  |  MINUTES OF MEETING (MoM)",
             meta = buildString {
                 append(SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(details.meeting.createdAtMillis)))
-                append("  |  ")
+                append("  |  Durasi Rapat: ")
                 append(MeetingRepository.formatTimestamp(details.meeting.durationMillis))
                 if (details.meeting.projectTag.isNotBlank()) {
                     append("  |  ")
@@ -272,8 +272,7 @@ object EditorialExporter {
                 )
                 if (watermarked != null) {
                     try {
-                        val label = photo.caption.ifBlank { "Foto Dokumentasi #${idx + 1}" }
-                        writer.drawWatermarkedPhoto(watermarked, label)
+                        writer.drawWatermarkedPhoto(watermarked, photo.caption.trim())
                     } finally {
                         watermarked.recycle()
                     }

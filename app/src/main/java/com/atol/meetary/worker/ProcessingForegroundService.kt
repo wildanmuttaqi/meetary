@@ -8,8 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.atol.meetary.MainActivity
@@ -157,12 +159,31 @@ class ProcessingNotificationCenter(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val statusText = if (isError) "Gagal" else "Selesai"
+        val statusColor = if (isError) Color.parseColor("#DC2626") else Color.parseColor("#16A34A")
+
+        val compactViews = RemoteViews(appContext.packageName, R.layout.notification_meetary_processing_compact).apply {
+            setTextViewText(R.id.notif_stage_badge, statusText)
+            setTextColor(R.id.notif_stage_badge, statusColor)
+            setTextViewText(R.id.notif_title, title)
+            setTextViewText(R.id.notif_detail, detail)
+        }
+        val expandedViews = RemoteViews(appContext.packageName, R.layout.notification_meetary_result).apply {
+            setTextViewText(R.id.notif_status_tag, statusText)
+            setTextColor(R.id.notif_status_tag, statusColor)
+            setTextViewText(R.id.notif_title, title)
+            setTextViewText(R.id.notif_detail, detail)
+        }
+
         val notification = NotificationCompat.Builder(appContext, RESULT_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_meetary_mic)
+            .setSmallIcon(R.drawable.ic_stat_meetary_logo)
+            .setColor(Color.parseColor("#D9412C"))
             .setContentTitle(title)
             .setContentText(detail)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            .setSubText(if (isError) "Gagal" else "Selesai")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
+            .setSubText(statusText)
             .setCategory(if (isError) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -229,11 +250,34 @@ class ProcessingNotificationCenter(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val stageBadge = if (!indeterminate && total > 0) {
+                "Memproses $current/$total"
+            } else {
+                "Sedang berjalan"
+            }
+            val safeTotal = total.coerceAtLeast(0)
+            val safeCurrent = current.coerceIn(0, safeTotal.coerceAtLeast(1))
+
+            val compactViews = RemoteViews(context.packageName, R.layout.notification_meetary_processing_compact).apply {
+                setTextViewText(R.id.notif_stage_badge, stageBadge)
+                setTextViewText(R.id.notif_title, title)
+                setTextViewText(R.id.notif_detail, detail)
+            }
+            val expandedViews = RemoteViews(context.packageName, R.layout.notification_meetary_processing).apply {
+                setTextViewText(R.id.notif_stage_badge, stageBadge)
+                setTextViewText(R.id.notif_title, title)
+                setTextViewText(R.id.notif_detail, detail)
+                setProgressBar(R.id.notif_progress, safeTotal, safeCurrent, indeterminate)
+            }
+
             return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_meetary_mic)
+                .setSmallIcon(R.drawable.ic_stat_meetary_logo)
+                .setColor(Color.parseColor("#D9412C"))
                 .setContentTitle(title)
                 .setContentText(detail)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(compactViews)
+                .setCustomBigContentView(expandedViews)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -241,7 +285,6 @@ class ProcessingNotificationCenter(private val context: Context) {
                 .setOngoing(true)
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
-                .setProgress(total.coerceAtLeast(0), current.coerceAtLeast(0), indeterminate)
                 .setContentIntent(openIntent)
                 .build()
         }

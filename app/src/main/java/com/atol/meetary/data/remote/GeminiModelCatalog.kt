@@ -9,13 +9,27 @@ data class GeminiModelOption(
     val rpdLimit: Int?,
     val tierNoteId: String,
     val tierNoteEn: String,
-    val isLiveSynced: Boolean = false
+    val isLiveSynced: Boolean = false,
+    val tpmLimit: Long? = parseTpmLimit(tpmLimitLabel)
 ) {
     fun rateLimitCompactLabel(): String {
         if (!freeTierAvailable) return "Paid / Billing"
         val rpm = rpmLimit?.let { "$it RPM" } ?: "-"
         val rpd = rpdLimit?.let { "$it RPD" } ?: "-"
         return "$rpm  |  $tpmLimitLabel  |  $rpd"
+    }
+
+    companion object {
+        fun parseTpmLimit(label: String): Long? {
+            val match = Regex("""(\d+(?:\.\d+)?)\s*([KM])?\b""", RegexOption.IGNORE_CASE)
+                .find(label) ?: return null
+            val num = match.groupValues[1].toDoubleOrNull() ?: return null
+            return when (match.groupValues[2].uppercase()) {
+                "M" -> (num * 1_000_000.0).toLong()
+                "K" -> (num * 1_000.0).toLong()
+                else -> num.toLong()
+            }
+        }
     }
 }
 

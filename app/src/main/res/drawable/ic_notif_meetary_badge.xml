@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Branded obsidian squircle badge with Meetary M + terracotta dot for custom notifications -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#0E131D"
+        android:pathData="M16,0h32a16,16 0,0 1,16 16v32a16,16 0,0 1,-16 16h-32a16,16 0,0 1,-16 -16v-32a16,16 0,0 1,16 -16z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2A3548"
+        android:strokeWidth="1.5"
+        android:pathData="M16,0.75h32a15.25,15.25 0,0 1,15.25 15.25v32a15.25,15.25 0,0 1,-15.25 15.25h-32a15.25,15.25 0,0 1,-15.25 -15.25v-32a15.25,15.25 0,0 1,15.25 -15.25z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M14,47V18h6.6L32,35.4L43.4,18H50v29h-6.2V28.6L33.8,43.8h-3.6L20.2,28.6V47H14z" />
+    <path
+        android:fillColor="#D9412C"
+        android:pathData="M50.5,13m-4.6,0a4.6,4.6 0,1 1,9.2 0a4.6,4.6 0,1 1,-9.2 0" />
+</vector>

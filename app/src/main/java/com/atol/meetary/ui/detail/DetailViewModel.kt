@@ -234,12 +234,19 @@ class DetailViewModel(
         }
     }
 
-    fun askQuestion(question: String) {
+    fun clearAskError() {
+        _askError.value = null
+    }
+
+    fun askQuestion(question: String, onSuccess: () -> Unit = {}) {
         if (_isAskingQuestion.value || question.isBlank()) return
         viewModelScope.launch {
             _isAskingQuestion.value = true
             _askError.value = null
             container.repository.askMeetingQuestion(meetingId, question)
+                .onSuccess {
+                    onSuccess()
+                }
                 .onFailure { error ->
                     _askError.value = error.localizedMessage ?: "Failed to answer question"
                 }

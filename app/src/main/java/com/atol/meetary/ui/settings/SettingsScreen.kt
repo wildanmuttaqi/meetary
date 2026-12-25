@@ -479,6 +479,7 @@ fun SettingsScreen(
                             ) {
                                 state.availableModels.forEach { option ->
                                     val isSelected = option.id.equals(state.settings.modelId, ignoreCase = true)
+                                    val usedToday = state.todayRequestsByModel[option.id.lowercase()] ?: 0
                                     DropdownMenuItem(
                                         text = {
                                             Column(
@@ -497,24 +498,43 @@ fun SettingsScreen(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = colors.inkMuted
                                                 )
-                                                Surface(
-                                                    color = if (option.freeTierAvailable) {
-                                                        colors.successContainer
-                                                    } else {
-                                                        colors.warningContainer
-                                                    },
-                                                    shape = RoundedCornerShape(6.dp)
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Text(
-                                                        text = option.rateLimitCompactLabel(),
-                                                        style = MaterialTheme.typography.labelSmall,
+                                                    Surface(
                                                         color = if (option.freeTierAvailable) {
-                                                            colors.success
+                                                            colors.successContainer
                                                         } else {
-                                                            colors.warning
+                                                            colors.warningContainer
                                                         },
-                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                    )
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = option.rateLimitCompactLabel(),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (option.freeTierAvailable) {
+                                                                colors.success
+                                                            } else {
+                                                                colors.warning
+                                                            },
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                    if (usedToday > 0) {
+                                                        val capLabel = option.rpdLimit?.let { "$usedToday/$it" } ?: "$usedToday req"
+                                                        Surface(
+                                                            color = colors.slateSoft,
+                                                            shape = RoundedCornerShape(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = capLabel,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = colors.slateInk,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         },
@@ -564,6 +584,15 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.slateInk
                                 )
+                                Text(
+                                    text = strings.rateLimitTokenUsageLabel(
+                                        state.minuteModelTokens,
+                                        activeModelOption.tpmLimitLabel,
+                                        state.todayModelTokens
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkMuted
+                                )
                                 activeModelOption.rpdLimit?.takeIf { it > 0 }?.let { rpd ->
                                     val ratio = (state.todayModelRequests.toFloat() / rpd.toFloat()).coerceIn(0f, 1f)
                                     LinearProgressIndicator(
@@ -572,6 +601,17 @@ fun SettingsScreen(
                                             .fillMaxWidth()
                                             .height(5.dp),
                                         color = if (ratio > 0.85f) colors.error else colors.slateInk,
+                                        trackColor = colors.sheet
+                                    )
+                                }
+                                activeModelOption.rpmLimit?.takeIf { it > 0 }?.let { rpm ->
+                                    val rpmRatio = (state.minuteModelRequests.toFloat() / rpm.toFloat()).coerceIn(0f, 1f)
+                                    LinearProgressIndicator(
+                                        progress = { rpmRatio },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp),
+                                        color = if (rpmRatio > 0.85f) colors.warning else colors.terracotta,
                                         trackColor = colors.sheet
                                     )
                                 }

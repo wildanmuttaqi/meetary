@@ -167,10 +167,28 @@ interface MeetingDao {
     @Query(
         """
         SELECT COUNT(*) FROM token_usage
-        WHERE modelId = :modelId AND createdAtMillis >= :sinceMillis
+        WHERE LOWER(modelId) = LOWER(:modelId) AND createdAtMillis >= :sinceMillis
         """
     )
     fun observeRequestCountForModelSince(modelId: String, sinceMillis: Long): Flow<Int>
+
+    @Query(
+        """
+        SELECT * FROM token_usage
+        WHERE createdAtMillis >= :sinceMillis
+        ORDER BY createdAtMillis DESC
+        """
+    )
+    fun observeTokenUsageRowsSince(sinceMillis: Long): Flow<List<TokenUsageEntity>>
+
+    @Query(
+        """
+        SELECT * FROM token_usage
+        WHERE LOWER(modelId) = LOWER(:modelId) AND createdAtMillis >= :sinceMillis
+        ORDER BY createdAtMillis DESC
+        """
+    )
+    suspend fun getTokenUsageRowsForModelSince(modelId: String, sinceMillis: Long): List<TokenUsageEntity>
 
     @Query(
         """
