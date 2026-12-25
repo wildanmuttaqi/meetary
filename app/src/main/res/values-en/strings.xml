@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Meetary</string>
+    <string name="share_to_meetary_label">Summarize in Meetary</string>
     <string name="notification_channel_name">Meeting Recording</string>
     <string name="notification_channel_desc">Active meeting audio recording and Gemini chunk upload status</string>
 </resources>

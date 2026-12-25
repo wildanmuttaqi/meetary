@@ -3,10 +3,13 @@ package com.atol.meetary
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -74,6 +77,10 @@ class MainActivity : FragmentActivity() {
         }
         applyWindowThemeChrome(initialDark)
 
+        if (savedInstanceState == null) {
+            dispatchIncomingShareIntent(intent, container)
+        }
+
         val previousCrashLog = CrashReporter.readLastCrash(this)
 
         setContent {
@@ -135,6 +142,23 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val container = (application as MeetaryApp).container
+        dispatchIncomingShareIntent(intent, container)
+    }
+
+    private fun dispatchIncomingShareIntent(intent: Intent?, container: AppContainer) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val sharedUri: Uri? = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (sharedUri != null) {
+            intent.action = Intent.ACTION_MAIN
+            container.sharedImportController.enqueueSharedMedia(sharedUri)
         }
     }
 

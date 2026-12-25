@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Meetary</string>
+    <string name="share_to_meetary_label">Ringkas di Meetary</string>
     <string name="notification_channel_name">Rekaman Rapat</string>
     <string name="notification_channel_desc">Status perekaman audio rapat dan pengiriman segmen ke Gemini</string>
 </resources>

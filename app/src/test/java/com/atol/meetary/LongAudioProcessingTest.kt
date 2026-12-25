@@ -120,4 +120,14 @@ class LongAudioProcessingTest {
         assertTrue(prompt.contains("[Segment #1 | 02:00]"))
         assertFalse(prompt.contains("Brief overview without chip detail."))
     }
+
+    @Test
+    fun mediaExtensionResolver_detectsScreenRecordingVideosAndAudioFormats() {
+        assertEquals("mp4", AudioImportChunker.resolveExtension("Screenrecorder-2026.mp4", "video/mp4"))
+        assertEquals("mkv", AudioImportChunker.resolveExtension("meeting_rec", "video/x-matroska"))
+        assertEquals("webm", AudioImportChunker.resolveExtension("videoplayback", "video/webm"))
+        assertTrue(AudioImportChunker.isVideoMimeOrExtension("video/mp4", "mp4"))
+        assertTrue(AudioImportChunker.isVideoMimeOrExtension("video/x-matroska", "mkv"))
+        assertFalse(AudioImportChunker.isVideoMimeOrExtension("audio/mpeg", "mp3"))
+    }
 }

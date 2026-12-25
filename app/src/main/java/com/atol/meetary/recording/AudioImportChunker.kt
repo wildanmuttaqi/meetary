@@ -33,7 +33,7 @@ data class AudioImportResult(
     val fallbackNote: String? = null
 )
 
-// Splits imported audio of any length/format with a 4-tier resilient pipeline and graceful fallback.
+// Extracts and splits audio from any audio or screen-recording video URI into full-duration chunks.
 class AudioImportChunker(private val context: Context) {
 
     suspend fun importAndSplit(
@@ -45,46 +45,144 @@ class AudioImportChunker(private val context: Context) {
         val rawName = resolveDisplayName(uri)
         val mimeFromResolver = context.contentResolver.getType(uri).orEmpty().lowercase()
         val ext = resolveExtension(rawName, mimeFromResolver)
-        val cleanTitle = rawName.substringBeforeLast('.').ifBlank { rawName.ifBlank { "Imported Audio" } }
+        val isVideoSource = isVideoMimeOrExtension(mimeFromResolver, ext)
+        val cleanTitle = rawName.substringBeforeLast('.').ifBlank {
+            rawName.ifBlank { if (isVideoSource) "Rekaman Layar" else "Imported Audio" }
+        }
 
         val dir = File(context.filesDir, "audio_chunks/$meetingId").apply { mkdirs() }
-        val sourceFile = File(dir, "source_import.$ext")
+        val chunkDurationSeconds = chunkDurationMinutes.coerceIn(1, 10) * 60
+        val chunkDurationMillis = chunkDurationSeconds * 1000L
+        val chunkDurationMicros = chunkDurationMillis * 1000L
 
-        onStatus?.invoke("Menyalin file audio $cleanTitle...")
+        // Try direct URI extraction first so huge screen-recording MP4s (100-500 MB) never copy video bytes to disk.
+        val directDurationMs = readDurationMillisFromUri(uri)
+        val directSizeBytes = resolveFileSizeBytes(uri)
+        val directNeedsSplit = isVideoSource ||
+            directDurationMs > chunkDurationMillis ||
+            directSizeBytes > MAX_SINGLE_CHUNK_BYTES
+
+        var finalSegments: List<ImportedChunkSegment> = emptyList()
+        var lastSplitError: String? = null
+        var hasAudioTrackDetected = true
+
+        if (directNeedsSplit) {
+            onStatus?.invoke(
+                if (isVideoSource) {
+                    "Mengekstrak audio dari rekaman layar $cleanTitle..."
+                } else {
+                    "Memecah audio $cleanTitle per $chunkDurationMinutes menit..."
+                }
+            )
+
+            // Tier 1 (Direct URI): Lossless AAC extraction/remux directly from content:// URI (works for MP4/M4A screen recordings).
+            val directRemux = runCatching {
+                splitAacMp4Lossless(
+                    configureExtractor = { it.setDataSource(context, uri, null) },
+                    outputDir = dir,
+                    chunkDurationMicros = chunkDurationMicros,
+                    allowSingleSegmentForVideo = isVideoSource
+                )
+            }
+            val directRemuxList = directRemux.getOrDefault(emptyList())
+            val directRemuxTotalMs = directRemuxList.sumOf { it.durationMillis }
+            val minExpected = if (isVideoSource && directDurationMs <= chunkDurationMillis) 1 else 2
+            if (directRemuxList.size >= minExpected && isSplitDurationComplete(directRemuxTotalMs, directDurationMs)) {
+                finalSegments = directRemuxList
+            } else {
+                val err = directRemux.exceptionOrNull()
+                if (err is NoAudioTrackException) hasAudioTrackDetected = false
+                lastSplitError = err?.localizedMessage
+                directRemuxList.forEach { runCatching { it.file.delete() } }
+            }
+
+            // Tier 2 (Direct URI): Universal MediaCodec decode -> 16kHz mono WAV chunks directly from content:// URI.
+            if (finalSegments.isEmpty() && hasAudioTrackDetected) {
+                val directWav = runCatching {
+                    splitByDecodingToWav16kMono(
+                        configureExtractor = { it.setDataSource(context, uri, null) },
+                        outputDir = dir,
+                        chunkDurationSeconds = chunkDurationSeconds
+                    )
+                }
+                val directWavList = directWav.getOrDefault(emptyList())
+                val directWavTotalMs = directWavList.sumOf { it.durationMillis }
+                if (directWavList.size >= minExpected && isSplitDurationComplete(directWavTotalMs, directDurationMs)) {
+                    finalSegments = directWavList
+                } else if (directWavList.size >= minExpected && directDurationMs <= 0L) {
+                    finalSegments = directWavList
+                } else {
+                    val err = directWav.exceptionOrNull()
+                    if (err is NoAudioTrackException) hasAudioTrackDetected = false
+                    lastSplitError = err?.localizedMessage ?: lastSplitError
+                    directWavList.forEach { runCatching { it.file.delete() } }
+                }
+            }
+        }
+
+        if (!hasAudioTrackDetected) {
+            error("Video tidak memiliki track audio. Pastikan sumber suara di Screen Recorder aktif.")
+        }
+
+        if (finalSegments.isNotEmpty()) {
+            val resolvedDuration = maxOf(directDurationMs, finalSegments.sumOf { it.durationMillis })
+            return@withContext AudioImportResult(
+                displayTitle = cleanTitle,
+                totalDurationMillis = resolvedDuration,
+                segments = finalSegments
+            )
+        }
+
+        // Local copy fallback when direct content:// URI dataSource is unsupported by the document provider or for short audio.
+        val sourceFile = File(dir, "source_import.$ext")
+        onStatus?.invoke("Menyalin file $cleanTitle...")
         context.contentResolver.openInputStream(uri)?.use { input ->
             sourceFile.outputStream().use { output ->
                 input.copyTo(output)
             }
-        } ?: error("Unable to open selected audio file")
+        } ?: error("Tidak dapat membuka file audio atau video yang dipilih.")
 
-        require(sourceFile.exists() && sourceFile.length() > 0L) { "Selected audio file is empty" }
+        require(sourceFile.exists() && sourceFile.length() > 0L) { "File yang dipilih kosong." }
 
-        val totalDurationMillis = readDurationMillis(sourceFile)
-        val chunkDurationSeconds = chunkDurationMinutes.coerceIn(1, 10) * 60
-        val chunkDurationMillis = chunkDurationSeconds * 1000L
-        val chunkDurationMicros = chunkDurationMillis * 1000L
-        val needsSplit = totalDurationMillis > chunkDurationMillis || sourceFile.length() > MAX_SINGLE_CHUNK_BYTES
-
-        var finalSegments: List<ImportedChunkSegment> = emptyList()
-        var lastSplitError: String? = null
+        val totalDurationMillis = maxOf(directDurationMs, readDurationMillisFromFile(sourceFile))
+        val needsSplit = isVideoSource ||
+            totalDurationMillis > chunkDurationMillis ||
+            sourceFile.length() > MAX_SINGLE_CHUNK_BYTES
 
         if (needsSplit) {
-            onStatus?.invoke("Memecah audio $cleanTitle per $chunkDurationMinutes menit...")
+            onStatus?.invoke(
+                if (isVideoSource) {
+                    "Mengekstrak audio dari video $cleanTitle..."
+                } else {
+                    "Memecah audio $cleanTitle per $chunkDurationMinutes menit..."
+                }
+            )
 
-            // Tier 1: Fast lossless remux for any container holding an AAC audio track (even extensionless videoplayback).
+            // Tier 1 (Local File): Lossless AAC remux
             val remuxAttempt = runCatching {
-                splitAacMp4Lossless(sourceFile, dir, chunkDurationMicros)
+                splitAacMp4Lossless(
+                    configureExtractor = { it.setDataSource(sourceFile.absolutePath) },
+                    outputDir = dir,
+                    chunkDurationMicros = chunkDurationMicros,
+                    allowSingleSegmentForVideo = isVideoSource
+                )
             }
             val remuxed = remuxAttempt.getOrDefault(emptyList())
             val remuxTotalMs = remuxed.sumOf { it.durationMillis }
-            if (remuxed.size >= 2 && isSplitDurationComplete(remuxTotalMs, totalDurationMillis)) {
+            val minExpected = if (isVideoSource && totalDurationMillis <= chunkDurationMillis) 1 else 2
+            if (remuxed.size >= minExpected && isSplitDurationComplete(remuxTotalMs, totalDurationMillis)) {
                 finalSegments = remuxed
             } else {
-                lastSplitError = remuxAttempt.exceptionOrNull()?.localizedMessage
+                val err = remuxAttempt.exceptionOrNull()
+                if (err is NoAudioTrackException) {
+                    runCatching { sourceFile.delete() }
+                    error("Video tidak memiliki track audio. Pastikan sumber suara di Screen Recorder aktif.")
+                }
+                lastSplitError = err?.localizedMessage ?: lastSplitError
                 remuxed.forEach { runCatching { it.file.delete() } }
             }
 
-            // Tier 2: Fast zero-codec raw byte splitter for MP3 files (never fails on codec quirks).
+            // Tier 2 (Local File): Zero-codec MP3 frame splitter
             if (finalSegments.isEmpty() && ext == "mp3" && totalDurationMillis > chunkDurationMillis) {
                 val mp3Attempt = runCatching {
                     splitMp3ByDurationBytes(sourceFile, dir, totalDurationMillis, chunkDurationMillis)
@@ -98,19 +196,28 @@ class AudioImportChunker(private val context: Context) {
                 }
             }
 
-            // Tier 3: Universal MediaCodec decode -> pure-Kotlin 16kHz mono WAV chunk writer (MP4/M4A/WebM/Opus/OGG/FLAC/WAV/AAC).
+            // Tier 3 (Local File): Universal MediaCodec decode -> 16kHz mono WAV chunks
             if (finalSegments.isEmpty()) {
                 val wavAttempt = runCatching {
-                    splitByDecodingToWav16kMono(sourceFile, dir, chunkDurationSeconds)
+                    splitByDecodingToWav16kMono(
+                        configureExtractor = { it.setDataSource(sourceFile.absolutePath) },
+                        outputDir = dir,
+                        chunkDurationSeconds = chunkDurationSeconds
+                    )
                 }
                 val wavSegments = wavAttempt.getOrDefault(emptyList())
                 val wavTotalMs = wavSegments.sumOf { it.durationMillis }
-                if (wavSegments.size >= 2 && isSplitDurationComplete(wavTotalMs, totalDurationMillis)) {
+                if (wavSegments.size >= minExpected && isSplitDurationComplete(wavTotalMs, totalDurationMillis)) {
                     finalSegments = wavSegments
-                } else if (wavSegments.size >= 2 && totalDurationMillis <= 0L) {
+                } else if (wavSegments.size >= minExpected && totalDurationMillis <= 0L) {
                     finalSegments = wavSegments
                 } else {
-                    lastSplitError = wavAttempt.exceptionOrNull()?.localizedMessage ?: lastSplitError
+                    val err = wavAttempt.exceptionOrNull()
+                    if (err is NoAudioTrackException) {
+                        runCatching { sourceFile.delete() }
+                        error("Video tidak memiliki track audio. Pastikan sumber suara di Screen Recorder aktif.")
+                    }
+                    lastSplitError = err?.localizedMessage ?: lastSplitError
                     wavSegments.forEach { runCatching { it.file.delete() } }
                 }
             }
@@ -125,7 +232,13 @@ class AudioImportChunker(private val context: Context) {
                 segments = finalSegments
             )
         } else {
-            // Tier 4: Graceful single-file fallback whenever file fits under Gemini's inline audio limit so import still succeeds.
+            if (isVideoSource) {
+                runCatching { sourceFile.delete() }
+                error(
+                    "Gagal mengekstrak audio dari rekaman layar" +
+                        (lastSplitError?.let { ": $it" } ?: ".")
+                )
+            }
             require(sourceFile.length() <= MAX_INLINE_AUDIO_BYTES) {
                 "Audio terlalu besar (${sourceFile.length() / (1024 * 1024)} MB) dan gagal dipecah" +
                     (lastSplitError?.let { ": $it" } ?: ".")
@@ -150,12 +263,22 @@ class AudioImportChunker(private val context: Context) {
     }
 
     private fun splitAacMp4Lossless(
-        sourceFile: File,
+        configureExtractor: (MediaExtractor) -> Unit,
         outputDir: File,
-        chunkDurationMicros: Long
+        chunkDurationMicros: Long,
+        allowSingleSegmentForVideo: Boolean
     ): List<ImportedChunkSegment> {
         val extractor = MediaExtractor()
-        extractor.setDataSource(sourceFile.absolutePath)
+        configureExtractor(extractor)
+
+        val anyAudioTrack = (0 until extractor.trackCount).firstOrNull { index ->
+            extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
+        }
+        if (anyAudioTrack == null) {
+            extractor.release()
+            throw NoAudioTrackException()
+        }
+
         val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { index ->
             val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty()
             mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)
@@ -263,10 +386,9 @@ class AudioImportChunker(private val context: Context) {
             muxer?.let { runCatching { it.release() } }
         }
 
-        return results
+        return if (allowSingleSegmentForVideo || results.size >= 2) results else results
     }
 
-    // Zero-codec MP3 splitter slicing cleanly on MPEG frame sync boundaries (0xFF 0xE0).
     private fun splitMp3ByDurationBytes(
         sourceFile: File,
         outputDir: File,
@@ -280,7 +402,6 @@ class AudioImportChunker(private val context: Context) {
         val bytesPerChunk = (totalBytes / chunkCount).coerceAtLeast(16 * 1024L)
         val allBytes = sourceFile.readBytes()
 
-        // Skip leading ID3v2 tag if present.
         var cursor = if (allBytes.size > 10 && allBytes[0] == 'I'.code.toByte() && allBytes[1] == 'D'.code.toByte() && allBytes[2] == '3'.code.toByte()) {
             val tagSize = ((allBytes[6].toInt() and 0x7F) shl 21) or
                 ((allBytes[7].toInt() and 0x7F) shl 14) or
@@ -323,20 +444,19 @@ class AudioImportChunker(private val context: Context) {
         return segments
     }
 
-    // Universal MediaCodec decoder -> pure-Kotlin 16kHz mono 16-bit WAV chunk writer (supports 16-bit and float PCM).
     private fun splitByDecodingToWav16kMono(
-        sourceFile: File,
+        configureExtractor: (MediaExtractor) -> Unit,
         outputDir: File,
         chunkDurationSeconds: Int
     ): List<ImportedChunkSegment> {
         val extractor = MediaExtractor()
-        extractor.setDataSource(sourceFile.absolutePath)
+        configureExtractor(extractor)
         val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { index ->
             val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty()
             mime.startsWith("audio/")
         } ?: run {
             extractor.release()
-            error("No audio track found inside file")
+            throw NoAudioTrackException()
         }
 
         val inputFormat = extractor.getTrackFormat(audioTrackIndex)
@@ -344,7 +464,6 @@ class AudioImportChunker(private val context: Context) {
             extractor.release()
             error("Audio track MIME type is missing")
         }
-        // Prevent IllegalArgumentException in MediaExtractor.readSampleData on large frames.
         val existingMax = if (inputFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
             inputFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
         } else {
@@ -544,7 +663,17 @@ class AudioImportChunker(private val context: Context) {
         return results
     }
 
-    private fun readDurationMillis(file: File): Long {
+    private fun readDurationMillisFromUri(uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        }.getOrDefault(0L).also {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun readDurationMillisFromFile(file: File): Long {
         val retriever = MediaMetadataRetriever()
         return runCatching {
             retriever.setDataSource(file.absolutePath)
@@ -565,26 +694,48 @@ class AudioImportChunker(private val context: Context) {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "audio.m4a"
     }
 
-    private fun resolveExtension(rawName: String, mime: String): String {
-        val fromName = if (rawName.contains('.')) rawName.substringAfterLast('.').lowercase() else ""
-        val allowed = setOf("m4a", "mp4", "mp3", "wav", "ogg", "opus", "webm", "flac", "aac", "3gp", "amr")
-        if (fromName in allowed) return fromName
-        return when {
-            mime.contains("webm") -> "webm"
-            mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
-            mime.contains("wav") -> "wav"
-            mime.contains("ogg") || mime.contains("opus") -> "ogg"
-            mime.contains("flac") -> "flac"
-            mime.contains("aac") -> "aac"
-            mime.contains("3gpp") -> "3gp"
-            else -> "m4a"
-        }
+    private fun resolveFileSizeBytes(uri: Uri): Long {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) return cursor.getLong(idx)
+                }
+            }
+        return 0L
     }
+
+    private class NoAudioTrackException : IllegalStateException("No audio track found inside media file")
 
     companion object {
         private const val TARGET_WAV_SAMPLE_RATE = 16_000
         private const val MAX_SINGLE_CHUNK_BYTES = 8L * 1024L * 1024L
         private const val MAX_INLINE_AUDIO_BYTES = 19L * 1024L * 1024L
+
+        internal fun resolveExtension(rawName: String, mime: String): String {
+            val fromName = if (rawName.contains('.')) rawName.substringAfterLast('.').lowercase() else ""
+            val allowed = setOf(
+                "m4a", "mp4", "mp3", "wav", "ogg", "opus", "webm", "flac", "aac", "3gp", "amr",
+                "mkv", "mov"
+            )
+            if (fromName in allowed) return fromName
+            return when {
+                mime.contains("matroska") -> "mkv"
+                mime.contains("quicktime") -> "mov"
+                mime.contains("video/mp4") -> "mp4"
+                mime.contains("webm") -> "webm"
+                mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
+                mime.contains("wav") -> "wav"
+                mime.contains("ogg") || mime.contains("opus") -> "ogg"
+                mime.contains("flac") -> "flac"
+                mime.contains("aac") -> "aac"
+                mime.contains("3gpp") -> "3gp"
+                else -> "m4a"
+            }
+        }
+
+        internal fun isVideoMimeOrExtension(mime: String, ext: String): Boolean =
+            mime.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm")
 
         internal fun isSplitDurationComplete(splitTotalMillis: Long, sourceDurationMillis: Long): Boolean {
             if (splitTotalMillis <= 0L) return false

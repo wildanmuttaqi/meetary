@@ -7,6 +7,7 @@ import com.atol.meetary.data.local.MeetaryDatabase
 import com.atol.meetary.data.local.SettingsStore
 import com.atol.meetary.data.remote.GeminiApiClient
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.data.repository.SharedImportController
 import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.recording.ChunkAudioPlayer
 import com.atol.meetary.recording.RecordingController
@@ -33,6 +34,7 @@ class AppContainer(application: Application) {
         processingCenter = processingCenter
     )
     val recordingController: RecordingController = RecordingController(application)
+    val sharedImportController: SharedImportController = SharedImportController(repository)
 }
 
 class MeetaryApp : Application() {

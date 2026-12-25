@@ -401,7 +401,7 @@ fun ProjectDetailScreen(
                                             Text(text = strings.recordInProjectCta)
                                         }
                                         OutlinedButton(
-                                            onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                                            onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
                                             enabled = !state.isImportingAudio,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),

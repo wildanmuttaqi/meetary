@@ -56,9 +56,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         searchQuery,
         selectedTag,
         isImportingAudio,
+        container.sharedImportController.isProcessingShare,
         isAnalyzingDocument
-    ) { q, tag, importingAudio, analyzingDoc ->
-        HomeFilterSnapshot(q, tag, importingAudio, analyzingDoc)
+    ) { q, tag, importingAudio, sharingMedia, analyzingDoc ->
+        HomeFilterSnapshot(q, tag, importingAudio || sharingMedia, analyzingDoc)
     }
 
     private val metaFlow = combine(

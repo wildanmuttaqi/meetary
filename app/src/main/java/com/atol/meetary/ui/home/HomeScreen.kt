@@ -354,7 +354,7 @@ fun HomeScreen(
                                         openTasksCount = state.openTasksCount,
                                         isImporting = state.isImportingAudio,
                                         onStartRecording = onStartRecording,
-                                        onImportAudio = { audioPicker.launch(arrayOf("audio/*")) }
+                                        onImportAudio = { audioPicker.launch(arrayOf("audio/*", "video/*")) }
                                     )
                                 }
                             }

@@ -8,10 +8,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.atol.meetary.data.repository.SharedImportEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -60,6 +66,22 @@ fun MeetaryNavHost(container: AppContainer) {
     val reducedMotion = MeetaryThemeTokens.reducedMotion
 
     val colors = MeetaryThemeTokens.colors
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Main.immediate) {
+            container.sharedImportController.events.collect { event ->
+                when (event) {
+                    is SharedImportEvent.OpenMeeting -> {
+                        navController.navigate(Routes.detail(event.meetingId))
+                    }
+                    is SharedImportEvent.Error -> {
+                        Toast.makeText(context, event.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
