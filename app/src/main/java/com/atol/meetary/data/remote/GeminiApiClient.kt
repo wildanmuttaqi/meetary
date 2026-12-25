@@ -33,6 +33,8 @@ data class GeminiCallResult<T>(
 
 @Serializable
 private data class GenerateContentRequest(
+    @SerialName("system_instruction")
+    val systemInstruction: GeminiContent? = null,
     val contents: List<GeminiContent>,
     val generationConfig: GenerationConfig = GenerationConfig()
 )
@@ -222,7 +224,8 @@ class GeminiApiClient(
         apiKey: String,
         modelId: String,
         audioFile: File,
-        prompt: String
+        prompt: String,
+        systemInstruction: String? = null
     ): GeminiCallResult<ChunkExtractionPayload> = withContext(Dispatchers.IO) {
         if (!audioFile.exists() || audioFile.length() == 0L) {
             throw GeminiApiException(null, "Audio chunk file is missing or empty")
@@ -233,6 +236,7 @@ class GeminiApiClient(
         val mimeType = detectAudioMimeType(audioFile)
 
         val payload = GenerateContentRequest(
+            systemInstruction = buildSystemInstruction(systemInstruction),
             contents = listOf(
                 GeminiContent(
                     parts = listOf(
@@ -263,13 +267,20 @@ class GeminiApiClient(
     suspend fun mergeMeetingSummary(
         apiKey: String,
         modelId: String,
-        prompt: String
+        prompt: String,
+        systemInstruction: String? = null
     ): GeminiCallResult<FinalSummaryPayload> = withContext(Dispatchers.IO) {
         val payload = GenerateContentRequest(
+            systemInstruction = buildSystemInstruction(systemInstruction),
             contents = listOf(
                 GeminiContent(
                     parts = listOf(GeminiPart(text = prompt))
                 )
+            ),
+            generationConfig = GenerationConfig(
+                responseMimeType = "application/json",
+                temperature = 0.2,
+                maxOutputTokens = 8192
             )
         )
 
@@ -283,9 +294,11 @@ class GeminiApiClient(
     suspend fun askMeetingQuestion(
         apiKey: String,
         modelId: String,
-        prompt: String
+        prompt: String,
+        systemInstruction: String? = null
     ): GeminiCallResult<String> = withContext(Dispatchers.IO) {
         val payload = GenerateContentRequest(
+            systemInstruction = buildSystemInstruction(systemInstruction),
             contents = listOf(
                 GeminiContent(
                     parts = listOf(GeminiPart(text = prompt))
@@ -293,7 +306,8 @@ class GeminiApiClient(
             ),
             generationConfig = GenerationConfig(
                 responseMimeType = "text/plain",
-                temperature = 0.25
+                temperature = 0.25,
+                maxOutputTokens = 2048
             )
         )
         executeGenerateContent(apiKey, modelId, payload)
@@ -304,7 +318,8 @@ class GeminiApiClient(
         modelId: String,
         prompt: String,
         fallbackTitle: String,
-        pdfBytes: ByteArray? = null
+        pdfBytes: ByteArray? = null,
+        systemInstruction: String? = null
     ): GeminiCallResult<DocumentBreakdownPayload> = withContext(Dispatchers.IO) {
         val parts = buildList {
             if (pdfBytes != null && pdfBytes.isNotEmpty()) {
@@ -320,13 +335,25 @@ class GeminiApiClient(
             add(GeminiPart(text = prompt))
         }
         val payload = GenerateContentRequest(
-            contents = listOf(GeminiContent(parts = parts))
+            systemInstruction = buildSystemInstruction(systemInstruction),
+            contents = listOf(GeminiContent(parts = parts)),
+            generationConfig = GenerationConfig(
+                responseMimeType = "application/json",
+                temperature = 0.2,
+                maxOutputTokens = 8192
+            )
         )
         val result = executeGenerateContent(apiKey, modelId, payload)
         GeminiCallResult(
             value = GeminiPrompts.parseDocumentBreakdown(result.value, fallbackTitle),
             usage = result.usage
         )
+    }
+
+    private fun buildSystemInstruction(raw: String?): GeminiContent? {
+        val cleaned = raw?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        return GeminiContent(role = "user", parts = listOf(GeminiPart(text = cleaned)))
     }
 
     private fun executeGenerateContent(

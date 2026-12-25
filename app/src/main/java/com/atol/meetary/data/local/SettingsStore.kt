@@ -23,6 +23,7 @@ data class UserSettings(
     val defaultTemplate: MeetingTemplate = MeetingTemplate.GENERAL,
     val skipSilentChunks: Boolean = true,
     val glossaryTerms: String = "",
+    val customBasePrompt: String = "",
     val biometricLockEnabled: Boolean = false
 ) {
     companion object {
@@ -48,6 +49,7 @@ class SettingsStore(private val context: Context) {
         val DEFAULT_TEMPLATE = stringPreferencesKey("default_template")
         val SKIP_SILENT_CHUNKS = booleanPreferencesKey("skip_silent_chunks")
         val GLOSSARY_TERMS = stringPreferencesKey("glossary_terms")
+        val CUSTOM_BASE_PROMPT = stringPreferencesKey("custom_base_prompt")
         val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_enabled")
     }
 
@@ -70,6 +72,7 @@ class SettingsStore(private val context: Context) {
             } ?: MeetingTemplate.GENERAL,
             skipSilentChunks = prefs[Keys.SKIP_SILENT_CHUNKS] ?: true,
             glossaryTerms = prefs[Keys.GLOSSARY_TERMS] ?: "",
+            customBasePrompt = prefs[Keys.CUSTOM_BASE_PROMPT] ?: "",
             biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK] ?: false
         )
     }
@@ -117,6 +120,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setGlossaryTerms(terms: String) {
         context.meetaryDataStore.edit { it[Keys.GLOSSARY_TERMS] = terms.trim() }
+    }
+
+    suspend fun setCustomBasePrompt(prompt: String) {
+        context.meetaryDataStore.edit { it[Keys.CUSTOM_BASE_PROMPT] = prompt.trim() }
     }
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {

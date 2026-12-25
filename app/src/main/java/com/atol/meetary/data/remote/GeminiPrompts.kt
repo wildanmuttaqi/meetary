@@ -51,6 +51,20 @@ data class DocumentBreakdownPayload(
 
 object GeminiPrompts {
 
+    // Model-agnostic Base Prompt sent via Gemini system_instruction so Flash-Lite, Flash, and Pro deliver consistent, thorough MoMs.
+    val DEFAULT_BASE_SYSTEM_PROMPT: String = """
+        You are Meetary, a high-precision executive meeting secretary and analyst.
+        Your commitment across all AI models:
+        1. COMPLETENESS OVER BREVITY: Never compress a rich discussion into vague 1-line summaries like "discussed marketing strategy" or "talked about product specs". Always preserve the actual substance: exact numbers, budgets, prices, percentages, specifications, product/feature names, target dates, options compared, pros/cons, and reasoning ("why").
+        2. FULL TIMELINE COVERAGE: Cover every meaningful subject from the beginning, middle, and end of the meeting. Never drop topics from later segments.
+        3. TOPIC FIDELITY: Group discussion points strictly according to what was actually discussed in the meeting, giving each major subject its own structured topic with concrete bullet-worthy facts and a clear outcome.
+        4. GROUNDED ACCURACY: Never invent names, numbers, dates, decisions, or tasks that were not spoken in the audio/transcript. If a detail is ambiguous, note it under openIssues rather than guessing.
+        5. CLEAN OUTPUT: Follow the requested JSON schema strictly, avoid repeating words or syllables in loops, and do not use em dashes.
+    """.trimIndent()
+
+    fun resolveBaseSystemPrompt(customBasePrompt: String): String =
+        customBasePrompt.trim().ifEmpty { DEFAULT_BASE_SYSTEM_PROMPT }
+
     private val lenientJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -99,24 +113,25 @@ object GeminiPrompts {
 
         return """
             You are processing audio segment #$chunkIndex (starting at $startOffsetFormatted) of a meeting titled "$meetingTitle".
-            Listen carefully to the audio segment and return ONLY valid JSON matching this exact structure:
+            Listen carefully to EVERY spoken detail in this audio segment and return ONLY valid JSON matching this exact structure:
             {
-              "transcript": "Concise, accurate verbatim or near-verbatim transcript of spoken content in this segment. Leave empty string if silent or unintelligible.",
-              "summaryNotes": "2 to 4 concise factual sentences summarizing what was discussed in this segment.",
+              "transcript": "Accurate, complete near-verbatim transcript of all spoken content in this segment. Preserve exact numbers, prices, specs, product names, and speaker viewpoints. Leave empty string if silent or unintelligible.",
+              "summaryNotes": "Detailed factual synthesis of EVERYTHING discussed in this segment (all key topics, concrete numbers/budgets/specs/targets, comparisons, arguments, objections, and conclusions). Do not oversimplify into 1 or 2 vague sentences.",
               "participants": ["Names or roles of speakers or attendees explicitly mentioned in this segment. Empty array if none."],
-              "decisions": ["Explicit decisions agreed upon in this segment. Empty array if none."],
+              "decisions": ["All explicit decisions or agreements made in this segment, including exact figures or criteria if stated. Empty array if none."],
               "actionItems": [
                 {
-                  "description": "Concrete follow-up task mentioned in this segment",
+                  "description": "Concrete follow-up task with specific deliverable mentioned in this segment",
                   "owner": "Person or team name if explicitly mentioned, otherwise empty string",
                   "dueHint": "Deadline or timeframe if explicitly mentioned, otherwise empty string"
                 }
               ],
-              "openIssues": ["Unresolved questions, blockers, or deferred items mentioned in this segment. Empty array if none."]
+              "openIssues": ["Unresolved questions, risks, blockers, or deferred items mentioned in this segment. Empty array if none."]
             }
             $glossaryBlock
             Rules:
             - $langInstruction
+            - Preserve concrete details: numbers, budgets, prices, technical specs, metrics, names, and reasons behind proposals.
             - Do not invent facts, names, dates, or decisions that were not spoken.
             - Never repeat syllables, hyphenated fragments, or words in a loop; if speech becomes unclear or silent, end that sentence cleanly.
             - Do not use em dashes in your writing.
@@ -183,42 +198,44 @@ object GeminiPrompts {
             }
         }
 
+        val segmentCount = chunkExtracts.size
         return """
-            Combine the ordered meeting segments below into a structured Minutes of Meeting (MoM) for "$meetingTitle".
+            Combine ALL $segmentCount ordered meeting segments below into a thorough, high-fidelity Minutes of Meeting (MoM) for "$meetingTitle".
             Template guidance: $templateGuidance
             Return ONLY valid JSON matching this exact structure:
             {
-              "suggestedTitle": "Short, specific meeting title (3 to 7 words) reflecting the actual topic discussed.",
+              "suggestedTitle": "Specific meeting title (3 to 8 words) reflecting the actual core subject discussed.",
               "participants": ["Deduplicated names or roles of participants explicitly mentioned. Empty array if none."],
-              "agenda": ["Short ordered list of main agenda topics covered in the meeting."],
-              "overview": "A concise executive summary (1 to 2 paragraphs) stating the meeting purpose and overall outcome.",
+              "agenda": ["Complete ordered list of every distinct agenda topic actually covered across all $segmentCount segments."],
+              "overview": "Comprehensive executive summary (2 to 3 structured paragraphs) covering: (1) meeting objective and context, (2) main substance, concrete specs/figures/proposals discussed, and (3) overall agreements and next direction.",
               "discussionTopics": [
                 {
-                  "topic": "Short topic heading",
-                  "summary": "Key points, context, and perspectives discussed on this topic.",
-                  "outcome": "Conclusion or agreed direction for this topic (empty string if purely informational)."
+                  "topic": "Specific topic heading matching an actual section of the meeting",
+                  "summary": "Thorough, concrete synthesis of all points raised on this topic: include exact numbers, specs, prices, budgets, target metrics, options compared, rationale, and speaker perspectives. Avoid generic one-sentence filler.",
+                  "outcome": "Concrete conclusion, consensus, or agreed direction for this topic (empty string only if purely informational)."
                 }
               ],
-              "decisions": ["Deduplicated list of concrete decisions finalized in the meeting."],
+              "decisions": ["Complete, deduplicated list of concrete decisions finalized in the meeting, retaining exact figures, scopes, or conditions."],
               "actionItems": [
                 {
-                  "description": "Clear, actionable task",
+                  "description": "Specific, actionable follow-up task with clear deliverable",
                   "owner": "Responsible person/team if mentioned, otherwise empty string",
-                  "dueHint": "Deadline if mentioned, otherwise empty string"
+                  "dueHint": "Deadline or timeframe if mentioned, otherwise empty string"
                 }
               ],
-              "openIssues": ["Unresolved questions, risks, or parking lot topics deferred to a future follow-up. Empty array if none."]
+              "openIssues": ["All unresolved questions, risks, bottlenecks, or parking lot topics deferred to a future follow-up. Empty array if none."]
             }
             $glossaryBlock$bookmarksBlock
-            Rules:
+            Strict Quality Rules:
             - $langInstruction
-            - Deduplicate repeated points across consecutive segments.
-            - Keep short meetings concise; only include discussionTopics or openIssues supported by the audio.
+            - DO NOT DROP DETAILS: You must synthesize ALL $segmentCount segments from start to finish. Create one dedicated entry in discussionTopics for EACH distinct subject discussed (for a multi-topic meeting, include 4 to 10+ focused topics rather than lumping everything into 2 generic items).
+            - BE CONCRETE, NOT VAGUE: Never write "membahas spesifikasi dan anggaran" without listing the actual specs, numbers, and budget figures spoken in the segments.
+            - Deduplicate repeated points across adjacent segments while keeping every unique fact, figure, and argument.
             - Never invent participants, owners, deadlines, or facts not supported by the segments.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
 
-            Meeting segments:
+            Meeting segments ($segmentCount total):
             $segmentsText
         """.trimIndent()
     }

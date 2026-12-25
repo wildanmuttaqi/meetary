@@ -79,6 +79,7 @@ import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.data.remote.GeminiModelCatalog
+import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.security.BiometricGate
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernSurfaceCard
@@ -117,6 +118,10 @@ fun SettingsScreen(
     var showApiKey by remember { mutableStateOf(false) }
     var customModelDraft by remember(state.settings.modelId) { mutableStateOf(state.settings.modelId) }
     var glossaryDraft by remember(state.settings.glossaryTerms) { mutableStateOf(state.settings.glossaryTerms) }
+    val effectiveBasePrompt = remember(state.settings.customBasePrompt) {
+        GeminiPrompts.resolveBaseSystemPrompt(state.settings.customBasePrompt)
+    }
+    var basePromptDraft by remember(effectiveBasePrompt) { mutableStateOf(effectiveBasePrompt) }
 
     var backupDialogMode by remember { mutableStateOf<BackupDialogMode?>(null) }
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
@@ -679,6 +684,78 @@ fun SettingsScreen(
                                     selected = state.settings.defaultTemplate == tmpl,
                                     onClick = { viewModel.setDefaultTemplate(tmpl) }
                                 )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "base_prompt_section") {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
+                        Text(
+                            text = strings.basePromptSectionTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.ink,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = strings.basePromptHelper,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkMuted
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = basePromptDraft,
+                            onValueChange = { basePromptDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 5,
+                            maxLines = 12,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.paper,
+                                unfocusedContainerColor = colors.paper,
+                                focusedBorderColor = colors.slateInk,
+                                unfocusedBorderColor = colors.rule,
+                                focusedTextColor = colors.ink,
+                                unfocusedTextColor = colors.ink
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    viewModel.setCustomBasePrompt(basePromptDraft)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(strings.basePromptSavedSnackbar)
+                                    }
+                                },
+                                enabled = basePromptDraft.trim().isNotEmpty() &&
+                                    basePromptDraft.trim() != effectiveBasePrompt.trim(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.terracotta,
+                                    contentColor = colors.onTerracotta
+                                )
+                            ) {
+                                Text(text = strings.saveBasePromptCta)
+                            }
+                            if (state.settings.customBasePrompt.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.resetBasePrompt()
+                                        basePromptDraft = GeminiPrompts.DEFAULT_BASE_SYSTEM_PROMPT
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(strings.basePromptResetSnackbar)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.rule)
+                                ) {
+                                    Text(text = strings.resetBasePromptCta, color = colors.ink)
+                                }
                             }
                         }
                     }

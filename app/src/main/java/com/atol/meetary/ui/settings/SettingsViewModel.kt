@@ -197,6 +197,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setCustomBasePrompt(prompt: String) {
+        viewModelScope.launch {
+            container.settingsStore.setCustomBasePrompt(prompt)
+        }
+    }
+
+    fun resetBasePrompt() {
+        viewModelScope.launch {
+            container.settingsStore.setCustomBasePrompt("")
+        }
+    }
+
     fun setAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             container.settingsStore.setAppLanguage(language)

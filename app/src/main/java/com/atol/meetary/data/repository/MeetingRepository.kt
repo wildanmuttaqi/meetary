@@ -284,7 +284,8 @@ class MeetingRepository(
                     modelId = settings.modelId,
                     prompt = prompt,
                     fallbackTitle = titleHint,
-                    pdfBytes = pdfBytes
+                    pdfBytes = pdfBytes,
+                    systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
                 )
             }
             recordTokenUsage(null, settings.modelId, TokenOperation.DOCUMENT, call.usage)
@@ -864,7 +865,8 @@ class MeetingRepository(
             val callResult = geminiApiClient.askMeetingQuestion(
                 apiKey = apiKey,
                 modelId = settings.modelId,
-                prompt = prompt
+                prompt = prompt,
+                systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
             )
             recordTokenUsage(meetingId, settings.modelId, TokenOperation.QA, callResult.usage)
             val entity = MeetingQaEntity(
@@ -1021,7 +1023,8 @@ class MeetingRepository(
                     apiKey = apiKey,
                     modelId = modelId,
                     audioFile = file,
-                    prompt = prompt
+                    prompt = prompt,
+                    systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
                 )
             }
             recordTokenUsage(meeting.id, modelId, TokenOperation.CHUNK, callResult.usage)
@@ -1111,7 +1114,8 @@ class MeetingRepository(
                 geminiApiClient.mergeMeetingSummary(
                     apiKey = apiKey,
                     modelId = modelId,
-                    prompt = prompt
+                    prompt = prompt,
+                    systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
                 )
             }
             recordTokenUsage(meeting.id, modelId, TokenOperation.SUMMARY, callResult.usage)

@@ -193,6 +193,12 @@ interface AppStrings {
     val glossaryHint: String
     val saveGlossaryCta: String
     val glossarySavedSnackbar: String
+    val basePromptSectionTitle: String
+    val basePromptHelper: String
+    val saveBasePromptCta: String
+    val resetBasePromptCta: String
+    val basePromptSavedSnackbar: String
+    val basePromptResetSnackbar: String
     val tokenUsageSectionTitle: String
     val tokenUsageMonthLabel: String
     val tokenUsageAllTimeLabel: String
@@ -488,6 +494,12 @@ object IndonesianStrings : AppStrings {
     override val glossaryHint = "Contoh: Meetary, ATOL, Budi Santoso, API v2"
     override val saveGlossaryCta = "Simpan Kamus"
     override val glossarySavedSnackbar = "Kamus istilah disimpan."
+    override val basePromptSectionTitle = "Base Prompt Ringkasan (Lintas Model AI)"
+    override val basePromptHelper = "Dikirim sebagai system_instruction ke semua model Gemini (Flash-Lite, Flash, Pro) agar standar kelengkapan poin, angka, spesifikasi, dan struktur MoM tetap konsisten."
+    override val saveBasePromptCta = "Simpan Base Prompt"
+    override val resetBasePromptCta = "Reset Default"
+    override val basePromptSavedSnackbar = "Base prompt disimpan."
+    override val basePromptResetSnackbar = "Base prompt dikembalikan ke default."
     override val tokenUsageSectionTitle = "Pemakaian Token Gemini"
     override val tokenUsageMonthLabel = "Bulan ini"
     override val tokenUsageAllTimeLabel = "Total tersimpan"
@@ -783,6 +795,12 @@ object EnglishStrings : AppStrings {
     override val glossaryHint = "Example: Meetary, ATOL, Budi Santoso, API v2"
     override val saveGlossaryCta = "Save Glossary"
     override val glossarySavedSnackbar = "Glossary saved."
+    override val basePromptSectionTitle = "Base Summary Prompt (Cross-Model)"
+    override val basePromptHelper = "Sent as system_instruction to every Gemini model (Flash-Lite, Flash, Pro) so point coverage, concrete numbers, specs, and MoM depth stay consistent."
+    override val saveBasePromptCta = "Save Base Prompt"
+    override val resetBasePromptCta = "Reset Default"
+    override val basePromptSavedSnackbar = "Base prompt saved."
+    override val basePromptResetSnackbar = "Base prompt reset to default."
     override val tokenUsageSectionTitle = "Gemini Token Usage"
     override val tokenUsageMonthLabel = "This month"
     override val tokenUsageAllTimeLabel = "All recorded"

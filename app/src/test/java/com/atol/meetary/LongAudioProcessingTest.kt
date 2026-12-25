@@ -73,4 +73,14 @@ class LongAudioProcessingTest {
             MeetingRepository.parseRetryAfterMillis("HTTP 429: Resource exhausted", 3)
         )
     }
+
+    @Test
+    fun baseSystemPrompt_usesDefaultAndRespectsCustomOverride() {
+        val defaultPrompt = GeminiPrompts.resolveBaseSystemPrompt("")
+        assertTrue(defaultPrompt.contains("COMPLETENESS OVER BREVITY"))
+        assertTrue(defaultPrompt.contains("FULL TIMELINE COVERAGE"))
+
+        val custom = "Selalu rangkum dalam format poin teknis lengkap."
+        assertEquals(custom, GeminiPrompts.resolveBaseSystemPrompt("  $custom  "))
+    }
 }
