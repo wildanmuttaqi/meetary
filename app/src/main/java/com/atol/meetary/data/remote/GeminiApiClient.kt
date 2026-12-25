@@ -377,6 +377,28 @@ class GeminiApiClient(
         )
     }
 
+    suspend fun editDocumentBrainstormingWithAi(
+        apiKey: String,
+        modelId: String,
+        prompt: String,
+        systemInstruction: String? = null
+    ): GeminiCallResult<AiBrainstormEditPayload> = withContext(Dispatchers.IO) {
+        val payload = GenerateContentRequest(
+            systemInstruction = buildSystemInstruction(systemInstruction),
+            contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt)))),
+            generationConfig = GenerationConfig(
+                responseMimeType = "application/json",
+                temperature = 0.25,
+                maxOutputTokens = 4096
+            )
+        )
+        val result = executeGenerateContent(apiKey, modelId, payload)
+        GeminiCallResult(
+            value = GeminiPrompts.parseAiBrainstormEdit(result.value),
+            usage = result.usage
+        )
+    }
+
     private fun buildSystemInstruction(raw: String?): GeminiContent? {
         val cleaned = raw?.trim().orEmpty()
         if (cleaned.isEmpty()) return null

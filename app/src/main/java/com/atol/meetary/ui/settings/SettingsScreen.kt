@@ -82,6 +82,7 @@ import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.security.BiometricGate
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MeetarySnackbarHost
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.NotebookRule
@@ -233,7 +234,7 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = colors.paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { MeetarySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {

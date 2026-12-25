@@ -152,7 +152,17 @@ object EditorialExporter {
         appendLine("## Pohon Mind Map")
         appendMindMapOutline(this, breakdown.mindMapRoot, 0)
         appendLine()
-        if (breakdown.brainstormPrompts.isNotEmpty()) {
+        if (breakdown.brainstormItems.isNotEmpty()) {
+            appendLine("## Pertanyaan & Ide Brainstorming")
+            breakdown.brainstormItems.forEachIndexed { idx, item ->
+                val tag = if (item.focusArea.isNotBlank()) " [${item.focusArea}]" else ""
+                appendLine("${idx + 1}.$tag ${item.question}")
+                if (item.purpose.isNotBlank()) {
+                    appendLine("   - Maksud & Tujuan: ${item.purpose}")
+                }
+            }
+            appendLine()
+        } else if (breakdown.brainstormPrompts.isNotEmpty()) {
             appendLine("## Pertanyaan & Ide Brainstorming")
             breakdown.brainstormPrompts.forEach { prompt ->
                 appendLine("- $prompt")
@@ -357,7 +367,22 @@ object EditorialExporter {
         }
         drawNode(breakdown.mindMapRoot, 0)
 
-        if (breakdown.brainstormPrompts.isNotEmpty()) {
+        if (breakdown.brainstormItems.isNotEmpty()) {
+            writer.drawDivider()
+            writer.drawSectionHeading("Pertanyaan & Ide Brainstorming")
+            breakdown.brainstormItems.forEachIndexed { idx, item ->
+                val header = if (item.focusArea.isNotBlank()) {
+                    "[${item.focusArea}] ${item.question}"
+                } else {
+                    item.question
+                }
+                writer.drawNumberedItem("%02d".format(idx + 1), header)
+                if (item.purpose.isNotBlank()) {
+                    writer.drawIndentedMuted("Maksud & Tujuan: ${item.purpose}", 26f)
+                    writer.addSpacing(4f)
+                }
+            }
+        } else if (breakdown.brainstormPrompts.isNotEmpty()) {
             writer.drawDivider()
             writer.drawSectionHeading("Pertanyaan & Ide Brainstorming")
             breakdown.brainstormPrompts.forEachIndexed { idx, item ->

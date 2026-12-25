@@ -59,18 +59,24 @@ object MarkdownParser {
     private val quoteRegex = Regex("""^\s*>\s?(.*)$""")
     private val dividerRegex = Regex("""^\s*([-*_])\1{2,}\s*$""")
     private val tableSepRegex = Regex("""^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
+    private val htmlBrRegex = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 
     fun parseBlocks(raw: String): List<MarkdownBlock> {
-        val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
+        val normalized = raw
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .trim()
         if (normalized.isEmpty()) return emptyList()
 
         val lines = normalized.lines()
         val blocks = mutableListOf<MarkdownBlock>()
         val paragraphBuffer = mutableListOf<String>()
 
+        fun expandBr(s: String): String = s.replace(htmlBrRegex, "\n").trim()
+
         fun flushParagraph() {
             if (paragraphBuffer.isNotEmpty()) {
-                blocks += MarkdownBlock.Paragraph(paragraphBuffer.joinToString("\n").trim())
+                blocks += MarkdownBlock.Paragraph(expandBr(paragraphBuffer.joinToString("\n")))
                 paragraphBuffer.clear()
             }
         }
@@ -155,29 +161,73 @@ object MarkdownParser {
                 continue
             }
 
-            // Bullet list item
+            // Bullet list item (absorb indented continuation lines so multi-line bullets stay grouped)
             val bulletMatch = bulletRegex.matchEntire(line)
             if (bulletMatch != null) {
                 flushParagraph()
                 val spaces = bulletMatch.groupValues[1].replace("\t", "  ").length
                 val indentLevel = (spaces / 2).coerceIn(0, 3)
-                blocks += MarkdownBlock.BulletItem(bulletMatch.groupValues[2].trim(), indentLevel)
+                val contentLines = mutableListOf(bulletMatch.groupValues[2].trim())
                 i++
+                while (i < lines.size) {
+                    val nextLine = lines[i]
+                    val nextTrim = nextLine.trim()
+                    if (nextTrim.isEmpty() ||
+                        bulletRegex.matches(nextLine) ||
+                        numberedRegex.matches(nextLine) ||
+                        headingRegex.matches(nextLine) ||
+                        quoteRegex.matches(nextLine) ||
+                        dividerRegex.matches(nextLine) ||
+                        nextTrim.startsWith("```") ||
+                        nextTrim.startsWith("|")
+                    ) {
+                        break
+                    }
+                    if (nextLine.startsWith("  ") || nextLine.startsWith("\t")) {
+                        contentLines += nextTrim
+                        i++
+                    } else {
+                        break
+                    }
+                }
+                blocks += MarkdownBlock.BulletItem(expandBr(contentLines.joinToString("\n")), indentLevel)
                 continue
             }
 
-            // Numbered list item
+            // Numbered list item (absorb indented continuation lines)
             val numMatch = numberedRegex.matchEntire(line)
             if (numMatch != null) {
                 flushParagraph()
                 val spaces = numMatch.groupValues[1].replace("\t", "  ").length
                 val indentLevel = (spaces / 2).coerceIn(0, 3)
+                val contentLines = mutableListOf(numMatch.groupValues[3].trim())
+                i++
+                while (i < lines.size) {
+                    val nextLine = lines[i]
+                    val nextTrim = nextLine.trim()
+                    if (nextTrim.isEmpty() ||
+                        bulletRegex.matches(nextLine) ||
+                        numberedRegex.matches(nextLine) ||
+                        headingRegex.matches(nextLine) ||
+                        quoteRegex.matches(nextLine) ||
+                        dividerRegex.matches(nextLine) ||
+                        nextTrim.startsWith("```") ||
+                        nextTrim.startsWith("|")
+                    ) {
+                        break
+                    }
+                    if (nextLine.startsWith("  ") || nextLine.startsWith("\t")) {
+                        contentLines += nextTrim
+                        i++
+                    } else {
+                        break
+                    }
+                }
                 blocks += MarkdownBlock.NumberedItem(
                     number = "${numMatch.groupValues[2]}.",
-                    text = numMatch.groupValues[3].trim(),
+                    text = expandBr(contentLines.joinToString("\n")),
                     indentLevel = indentLevel
                 )
-                i++
                 continue
             }
 
@@ -191,7 +241,7 @@ object MarkdownParser {
 
     private fun splitTableRow(line: String): List<String> {
         val stripped = line.trim().removePrefix("|").removeSuffix("|")
-        return stripped.split("|").map { it.trim() }
+        return stripped.split("|").map { it.replace(htmlBrRegex, "\n").trim() }
     }
 
     fun buildInlineAnnotatedString(
@@ -245,6 +295,13 @@ object MarkdownParser {
         val len = text.length
 
         while (idx < len) {
+            // 0. Escaped literal markdown characters: \*, \_, \`, \#, \[
+            if (text[idx] == '\\' && idx + 1 < len && text[idx + 1] in "*_`#[]~\\") {
+                append(text[idx + 1])
+                idx += 2
+                continue
+            }
+
             // 1. Inline code: `code`
             if (text[idx] == '`') {
                 val end = text.indexOf('`', idx + 1)
@@ -266,11 +323,11 @@ object MarkdownParser {
 
             // 2. Bold + Italic: ***text***
             if (text.startsWith("***", idx)) {
-                val end = text.indexOf("***", idx + 3)
+                val end = findClosingDelimiter(text, "***", idx + 3)
                 if (end > idx + 3) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
                     appendInlineTokens(
-                        text.substring(idx + 3, end),
+                        text.substring(idx + 3, end).trim(),
                         codeBackground,
                         codeTextColor,
                         accentColor,
@@ -285,11 +342,11 @@ object MarkdownParser {
             // 3. Bold: **text** or __text__
             if (text.startsWith("**", idx) || text.startsWith("__", idx)) {
                 val marker = text.substring(idx, idx + 2)
-                val end = text.indexOf(marker, idx + 2)
+                val end = findClosingDelimiter(text, marker, idx + 2)
                 if (end > idx + 2) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
                     appendInlineTokens(
-                        text.substring(idx + 2, end),
+                        text.substring(idx + 2, end).trim(),
                         codeBackground,
                         codeTextColor,
                         accentColor,
@@ -303,7 +360,7 @@ object MarkdownParser {
 
             // 4. Strikethrough: ~~text~~
             if (text.startsWith("~~", idx)) {
-                val end = text.indexOf("~~", idx + 2)
+                val end = findClosingDelimiter(text, "~~", idx + 2)
                 if (end > idx + 2) {
                     pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
                     appendInlineTokens(
@@ -319,7 +376,7 @@ object MarkdownParser {
                 }
             }
 
-            // 5. Markdown link: [label](url)
+            // 5. Markdown link: [label](url) or timestamp badge [04:00]
             if (text[idx] == '[') {
                 val closeBracket = text.indexOf(']', idx + 1)
                 if (closeBracket > idx + 1 && closeBracket + 1 < len && text[closeBracket + 1] == '(') {
@@ -339,7 +396,6 @@ object MarkdownParser {
                         continue
                     }
                 }
-                // Highlight meeting timestamps like [04:00] or [01:12:05]
                 if (closeBracket > idx + 1 && closeBracket - idx <= 10) {
                     val candidate = text.substring(idx + 1, closeBracket)
                     if (candidate.matches(Regex("""\d{1,2}:\d{2}(:\d{2})?"""))) {
@@ -358,10 +414,14 @@ object MarkdownParser {
                 }
             }
 
-            // 6. Italic: *text* (not followed by space at open)
-            if (text[idx] == '*' && idx + 1 < len && !text[idx + 1].isWhitespace()) {
-                val end = text.indexOf('*', idx + 1)
-                if (end > idx + 1 && !text[end - 1].isWhitespace()) {
+            // 6. Italic: *text* (never steals an asterisk from **bold** or crosses lines)
+            if (text[idx] == '*' &&
+                !text.startsWith("**", idx) &&
+                idx + 1 < len &&
+                !text[idx + 1].isWhitespace()
+            ) {
+                val end = findClosingSingleAsterisk(text, idx + 1)
+                if (end > idx + 1) {
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
                     appendInlineTokens(
                         text.substring(idx + 1, end),
@@ -378,14 +438,12 @@ object MarkdownParser {
 
             // 7. Italic: _text_ (word-boundary safe so snake_case is preserved)
             if (text[idx] == '_' &&
+                !text.startsWith("__", idx) &&
                 (idx == 0 || !text[idx - 1].isLetterOrDigit()) &&
                 idx + 1 < len && !text[idx + 1].isWhitespace()
             ) {
-                val end = text.indexOf('_', idx + 1)
-                val validClose = end > idx + 1 &&
-                    !text[end - 1].isWhitespace() &&
-                    (end + 1 == len || !text[end + 1].isLetterOrDigit())
-                if (validClose) {
+                val end = findClosingSingleUnderscore(text, idx + 1)
+                if (end > idx + 1) {
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
                     appendInlineTokens(
                         text.substring(idx + 1, end),
@@ -403,6 +461,65 @@ object MarkdownParser {
             append(text[idx])
             idx++
         }
+    }
+
+    private fun findClosingDelimiter(text: String, delimiter: String, fromIndex: Int): Int {
+        var pos = text.indexOf(delimiter, fromIndex)
+        while (pos >= 0) {
+            if (pos > fromIndex && text[pos - 1] != '\\') {
+                return pos
+            }
+            pos = text.indexOf(delimiter, pos + 1)
+        }
+        return -1
+    }
+
+    private fun findClosingSingleAsterisk(text: String, fromIndex: Int): Int {
+        var i = fromIndex
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch == '\n') return -1
+            if (ch == '\\') {
+                i += 2
+                continue
+            }
+            if (ch == '*') {
+                val prevIsStar = i > 0 && text[i - 1] == '*'
+                val nextIsStar = i + 1 < text.length && text[i + 1] == '*'
+                if (!prevIsStar && !nextIsStar && i > fromIndex && !text[i - 1].isWhitespace()) {
+                    return i
+                }
+                // Skip past bold ** inside italic cleanly
+                if (nextIsStar) {
+                    i += 2
+                    continue
+                }
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun findClosingSingleUnderscore(text: String, fromIndex: Int): Int {
+        var i = fromIndex
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch == '\n') return -1
+            if (ch == '\\') {
+                i += 2
+                continue
+            }
+            if (ch == '_') {
+                val prevIsUnd = i > 0 && text[i - 1] == '_'
+                val nextIsUnd = i + 1 < text.length && text[i + 1] == '_'
+                val nextIsWord = i + 1 < text.length && text[i + 1].isLetterOrDigit()
+                if (!prevIsUnd && !nextIsUnd && !nextIsWord && i > fromIndex && !text[i - 1].isWhitespace()) {
+                    return i
+                }
+            }
+            i++
+        }
+        return -1
     }
 }
 

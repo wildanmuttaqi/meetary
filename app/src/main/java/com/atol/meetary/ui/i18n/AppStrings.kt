@@ -273,6 +273,15 @@ interface AppStrings {
     val mindMapNodeNote: String
     val workflowStepsTitle: String
     val brainstormPromptsTitle: String
+    val brainstormPurposeLabel: String
+    val brainstormEditAiCta: String
+    val brainstormEditDialogTitle: String
+    val brainstormEditDialogHelper: String
+    val brainstormEditPlaceholder: String
+    val brainstormQuickImproveChip: String
+    val brainstormQuickRiskChip: String
+    val brainstormQuickReplaceChip: String
+    val brainstormApplyingLabel: String
     val addToMindMapCta: String
     val addedToMindMapSnackbar: String
     val pasteDocumentDialogTitle: String
@@ -623,6 +632,15 @@ object IndonesianStrings : AppStrings {
     override val mindMapNodeNote = "Catatan singkat (opsional)"
     override val workflowStepsTitle = "Tahapan Alur & SOP"
     override val brainstormPromptsTitle = "Pertanyaan & Ide Brainstorming"
+    override val brainstormPurposeLabel = "Maksud & Tujuan"
+    override val brainstormEditAiCta = "Edit dengan AI"
+    override val brainstormEditDialogTitle = "Tingkatkan Brainstorming dengan AI"
+    override val brainstormEditDialogHelper = "Minta AI mempertajam pertanyaan, melengkapi maksud & tujuan, atau mengganti pertanyaan yang terlalu umum."
+    override val brainstormEditPlaceholder = "Contoh: Ganti pertanyaan no. 2 jadi bahas risiko kegagalan offline, dan tambahkan fokus keamanan..."
+    override val brainstormQuickImproveChip = "Pertajam & lengkapi tujuan"
+    override val brainstormQuickRiskChip = "Fokuskan ke risiko & edge case"
+    override val brainstormQuickReplaceChip = "Ganti pertanyaan yang umum"
+    override val brainstormApplyingLabel = "AI sedang menyusun ulang..."
     override val addToMindMapCta = "Masukkan ke Mind Map"
     override val addedToMindMapSnackbar = "Ide ditambahkan ke Mind Map."
     override val pasteDocumentDialogTitle = "Tempel teks SOP / dokumen"
@@ -969,6 +987,15 @@ object EnglishStrings : AppStrings {
     override val mindMapNodeNote = "Short note (optional)"
     override val workflowStepsTitle = "Workflow & SOP Steps"
     override val brainstormPromptsTitle = "Brainstorming Questions & Ideas"
+    override val brainstormPurposeLabel = "Why This Matters"
+    override val brainstormEditAiCta = "Edit with AI"
+    override val brainstormEditDialogTitle = "Refine Brainstorming with AI"
+    override val brainstormEditDialogHelper = "Ask AI to sharpen questions, enrich their purpose, or replace generic prompts with targeted ones."
+    override val brainstormEditPlaceholder = "Example: Replace #2 with offline failure scenarios and add security questions..."
+    override val brainstormQuickImproveChip = "Sharpen & enrich purpose"
+    override val brainstormQuickRiskChip = "Focus on risks & edge cases"
+    override val brainstormQuickReplaceChip = "Replace generic questions"
+    override val brainstormApplyingLabel = "AI is refining..."
     override val addToMindMapCta = "Add to Mind Map"
     override val addedToMindMapSnackbar = "Idea added to Mind Map."
     override val pasteDocumentDialogTitle = "Paste SOP / document text"

@@ -82,4 +82,22 @@ class MarkdownParserTest {
         val cleaned = MarkdownParser.stripMarkdownToPlainText(raw)
         assertEquals("Judul\n- Poin penting dengan catatan v2 dan link", cleaned)
     }
+
+    @Test
+    fun inlineParser_doesNotLetStrayAsteriskBreakBoldAndHandlesBrAndEscapes() {
+        val annotated = MarkdownParser.buildInlineAnnotatedString(
+            raw = "Rumus 2*3 lalu **Anggaran Final** dan \\*tanda bintang\\*",
+            codeBackground = Color.LightGray,
+            codeTextColor = Color.Red,
+            accentColor = Color.Red,
+            linkColor = Color.Blue
+        )
+        assertEquals("Rumus 2*3 lalu Anggaran Final dan *tanda bintang*", annotated.text)
+        assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
+
+        val blocks = MarkdownParser.parseBlocks("- Baris satu\n  lanjutan baris dua<br>baris tiga")
+        assertEquals(1, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlock.BulletItem)
+        assertTrue((blocks[0] as MarkdownBlock.BulletItem).text.contains("lanjutan baris dua"))
+    }
 }

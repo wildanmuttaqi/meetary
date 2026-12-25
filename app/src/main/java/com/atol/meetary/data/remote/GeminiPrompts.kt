@@ -1,7 +1,9 @@
 package com.atol.meetary.data.remote
 
 import com.atol.meetary.data.local.AppLanguage
+import com.atol.meetary.data.local.BrainstormItem
 import com.atol.meetary.data.local.DiscussionTopic
+import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
@@ -59,7 +61,14 @@ data class DocumentBreakdownPayload(
     val processSteps: List<String> = emptyList(),
     val workflowMermaid: String = "",
     val brainstormPrompts: List<String> = emptyList(),
+    val brainstormItems: List<BrainstormItem> = emptyList(),
     val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = "")
+)
+
+@Serializable
+data class AiBrainstormEditPayload(
+    val changeSummary: String = "",
+    val brainstormItems: List<BrainstormItem> = emptyList()
 )
 
 object GeminiPrompts {
@@ -421,7 +430,7 @@ object GeminiPrompts {
 
             Return ONLY valid JSON matching this exact structure (containing the COMPLETE updated MoM so nothing existing is accidentally dropped):
             {
-              "changeSummary": "Brief 1 to 2 sentence summary of what you checked in the transcript (citing timestamps like [04:00] if relevant) and what was added or updated.",
+              "changeSummary": "Ultra-short 4 to 9 word status confirmation only, e.g. 'Penambahan detail pada ikhtisar sudah diterapkan.' or 'Perubahan daftar tugas sudah diterapkan.'",
               "participants": ["Full updated list of participants"],
               "agenda": ["Full updated list of agenda items"],
               "overview": "Full updated executive overview",
@@ -536,7 +545,14 @@ object GeminiPrompts {
               "documentSummary": "Concise 1 to 2 paragraph explanation of the document's goal, scope, and main actors.",
               "processSteps": ["Ordered high-level steps of the SOP or business flow (concise, concrete)."],
               "workflowMermaid": "Valid Mermaid flowchart TD syntax mapping ALL process flows. If the document involves multiple roles/actors (e.g. Pengendara, Petugas, Admin), group each role in its own subgraph block so flows per role are clearly separated, and connect handoffs across roles with arrows. Use short alphanumeric IDs (U1, U2, P1, A1), quoted labels like U1[\"Buka aplikasi & cari slot\"], decision diamonds like U4{\"Saldo cukup?\"}, and labeled edges like -->|Ya|. Use \\n for newlines and NO markdown fences.",
-              "brainstormPrompts": ["5 to 8 sharp brainstorming questions, edge cases, bottleneck checks, or improvement ideas grounded in this document."],
+              "brainstormItems": [
+                {
+                  "question": "Sharp, specific brainstorming question grounded in this document",
+                  "purpose": "Clear 1 to 2 sentence explanation of WHY asking this question matters: what risk, bottleneck, edge case, or business opportunity it uncovers.",
+                  "focusArea": "Short 1 to 2 word category tag (e.g. Risiko, Alur UX, Keamanan, Bisnis, Teknis)"
+                }
+              ],
+              "brainstormPrompts": ["Same questions as brainstormItems for backward compatibility"],
               "mindMapRoot": {
                 "id": "root",
                 "label": "Central topic of the document (short)",
@@ -567,6 +583,7 @@ object GeminiPrompts {
             - Build 4 to 6 meaningful top-level mind map branches, each with 2 to 5 concrete sub-nodes (and optional 3rd-level children where helpful).
             - Keep node labels clear and concise (2 to 6 words) so they read cleanly on a mobile or tablet mind map canvas.
             - For workflowMermaid: ALWAYS start with "flowchart TD". When multiple actors/roles exist, create one "subgraph RoleId [\"Nama Role\"]" ... "end" block per role so each role's flow is clearly separated, include key branching conditions with {"..."} diamonds, and connect cross-role handoffs cleanly.
+            - For brainstormItems: generate 5 to 8 high-value items; EVERY item MUST include both a concrete question AND a clear purpose explaining why this question should be asked and what impact it has.
             - Ground every step, role, and branch in the actual document; mark brainstorming ideas clearly as ideas/questions.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
@@ -599,10 +616,108 @@ object GeminiPrompts {
             .removePrefix("```")
             .removeSuffix("```")
             .trim()
+        val resolvedBrainstormItems = parsed.brainstormItems
+            .map {
+                it.copy(
+                    question = it.question.trim(),
+                    purpose = it.purpose.trim(),
+                    focusArea = it.focusArea.trim()
+                )
+            }
+            .filter { it.question.isNotEmpty() }
+            .ifEmpty {
+                parsed.brainstormPrompts
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { BrainstormItem(question = it) }
+            }
+        val resolvedPrompts = resolvedBrainstormItems.map { it.question }
         return parsed.copy(
             suggestedTitle = parsed.suggestedTitle.ifBlank { fallbackTitle },
             workflowMermaid = cleanedMermaid,
+            brainstormItems = resolvedBrainstormItems,
+            brainstormPrompts = resolvedPrompts,
             mindMapRoot = normalizedRoot
+        )
+    }
+
+    fun buildAiEditBrainstormingPrompt(
+        doc: DocumentBreakdownEntity,
+        userInstruction: String,
+        summaryLanguage: SummaryLanguage,
+        appLanguage: AppLanguage,
+        glossaryTerms: String = ""
+    ): String {
+        val langInstruction = resolveLanguageDirective(summaryLanguage, appLanguage)
+        val glossaryBlock = if (glossaryTerms.isNotBlank()) {
+            "\nKnown organization terms and roles:\n$glossaryTerms\n"
+        } else {
+            ""
+        }
+        val currentItems = doc.brainstormItems.ifEmpty {
+            doc.brainstormPrompts.map { BrainstormItem(question = it) }
+        }
+        val currentBlock = buildString {
+            if (currentItems.isEmpty()) {
+                appendLine("(none yet)")
+            } else {
+                currentItems.forEachIndexed { idx, item ->
+                    appendLine("${idx + 1}. [${item.focusArea.ifBlank { "Umum" }}] ${item.question}")
+                    if (item.purpose.isNotBlank()) {
+                        appendLine("   Maksud & Tujuan: ${item.purpose}")
+                    }
+                }
+            }
+        }
+        return """
+            You are improving or updating the Brainstorming list for the document "${doc.title}" based on the user's instruction.
+            Return ONLY valid JSON matching this exact structure:
+            {
+              "changeSummary": "Ultra-short 4 to 9 word status confirmation only, e.g. 'Pembaruan pertanyaan brainstorming sudah diterapkan.'",
+              "brainstormItems": [
+                {
+                  "question": "Sharp, concrete brainstorming question grounded in the document",
+                  "purpose": "Clear 1 to 2 sentence explanation of WHY this question matters and what risk, gap, or opportunity it uncovers.",
+                  "focusArea": "Short 1 to 2 word tag (e.g. Risiko, Alur UX, Keamanan, Bisnis, Teknis)"
+                }
+              ]
+            }
+            $glossaryBlock
+            Rules:
+            - $langInstruction
+            - EVERY item in brainstormItems MUST have a clear, substantive purpose explaining why the question is asked.
+            - Follow the user's instruction accurately: improve quality, replace generic questions, add targeted questions, or focus on specific roles/risks while keeping valuable existing items unless asked to replace them.
+            - Ground questions in the document context below.
+            - Do not use em dashes.
+            - Return raw JSON only without markdown fences.
+
+            === DOCUMENT CONTEXT ===
+            Summary: ${doc.documentSummary.ifBlank { "(empty)" }}
+            ${if (doc.workflowMermaid.isNotBlank()) "Workflow:\n${doc.workflowMermaid}\n" else ""}
+            ${if (doc.sourceTextExcerpt.isNotBlank()) "Excerpt:\n${doc.sourceTextExcerpt.take(2600)}\n" else ""}
+
+            === CURRENT BRAINSTORMING ITEMS ===
+            $currentBlock
+
+            === USER INSTRUCTION ===
+            $userInstruction
+        """.trimIndent()
+    }
+
+    fun parseAiBrainstormEdit(rawText: String): AiBrainstormEditPayload {
+        val cleaned = extractJsonObject(rawText)
+        val parsed = lenientJson.decodeFromString<AiBrainstormEditPayload>(cleaned)
+        return parsed.copy(
+            changeSummary = parsed.changeSummary.trim(),
+            brainstormItems = parsed.brainstormItems
+                .map {
+                    it.copy(
+                        question = it.question.trim(),
+                        purpose = it.purpose.trim(),
+                        focusArea = it.focusArea.trim()
+                    )
+                }
+                .filter { it.question.isNotEmpty() }
         )
     }
 

@@ -309,6 +309,7 @@ class MeetingRepository(
                     processSteps = result.processSteps.map { it.trim() }.filter { it.isNotEmpty() },
                     workflowMermaid = result.workflowMermaid.trim(),
                     brainstormPrompts = result.brainstormPrompts.map { it.trim() }.filter { it.isNotEmpty() },
+                    brainstormItems = result.brainstormItems,
                     mindMapRoot = result.mindMapRoot,
                     status = DocumentBreakdownStatus.COMPLETED,
                     errorMessage = null,
@@ -361,6 +362,52 @@ class MeetingRepository(
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
+    }
+
+    suspend fun applyAiEditToDocumentBrainstorming(docId: String, instruction: String): Result<String> {
+        val cleaned = instruction.trim()
+        if (cleaned.isEmpty()) return Result.failure(IllegalArgumentException("Edit instruction is empty"))
+        val apiKey = apiKeyVault.getApiKey()
+        if (apiKey.isBlank()) {
+            return Result.failure(IllegalStateException("Google AI Studio API key is not set."))
+        }
+        val doc = dao.getDocumentBreakdown(docId)
+            ?: return Result.failure(IllegalStateException("Document not found"))
+        val settings = settingsStore.getCurrentSettings()
+        val prompt = GeminiPrompts.buildAiEditBrainstormingPrompt(
+            doc = doc,
+            userInstruction = cleaned,
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage,
+            glossaryTerms = settings.glossaryTerms
+        )
+
+        return runCatching {
+            val callResult = executeWithRateLimitRetry {
+                geminiApiClient.editDocumentBrainstormingWithAi(
+                    apiKey = apiKey,
+                    modelId = settings.modelId,
+                    prompt = prompt,
+                    systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
+                )
+            }
+            recordTokenUsage(null, settings.modelId, TokenOperation.EDIT, callResult.usage)
+            val edited = callResult.value
+            val updatedItems = edited.brainstormItems
+            if (updatedItems.isEmpty()) {
+                error("AI tidak mengembalikan daftar brainstorming.")
+            }
+            dao.updateDocumentBreakdown(
+                doc.copy(
+                    brainstormItems = updatedItems,
+                    brainstormPrompts = updatedItems.map { it.question },
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+            "Pembaruan ${updatedItems.size} pertanyaan brainstorming sudah diterapkan."
+        }.recoverCatching { err ->
+            throw IllegalStateException(diagnoseGeminiError(err, settings.modelId), err)
+        }
     }
 
     suspend fun deleteDocumentBreakdown(docId: String) {
@@ -1069,7 +1116,11 @@ class MeetingRepository(
             )
 
             dao.replaceSummaryAndActionItems(updatedMeeting, mergedActions)
-            edited.changeSummary.trim().ifBlank { "Ringkasan dan daftar tugas diperbarui oleh AI." }
+            buildConciseAiEditNotification(
+                previous = details,
+                updatedMeeting = updatedMeeting,
+                updatedActions = mergedActions
+            )
         }.recoverCatching { err ->
             throw IllegalStateException(diagnoseGeminiError(err, settings.modelId), err)
         }
@@ -1467,6 +1518,41 @@ class MeetingRepository(
 
         internal fun normalizeModelId(modelId: String): String =
             modelId.trim().removePrefix("models/").ifEmpty { GeminiModelCatalog.DEFAULT_MODEL_ID }
+
+        internal fun buildConciseAiEditNotification(
+            previous: MeetingWithDetails,
+            updatedMeeting: MeetingEntity,
+            updatedActions: List<ActionItemEntity>
+        ): String {
+            val changedSections = mutableListOf<String>()
+            if (updatedMeeting.overview != previous.meeting.overview) {
+                changedSections += "ikhtisar"
+            }
+            if (updatedMeeting.discussionTopics != previous.meeting.discussionTopics) {
+                changedSections += "pembahasan"
+            }
+            if (updatedMeeting.decisions != previous.meeting.decisions) {
+                changedSections += "keputusan"
+            }
+            val oldTasks = previous.actionItems.sortedBy { it.sortOrder }.map { "${it.description}|${it.owner}|${it.dueHint}" }
+            val newTasks = updatedActions.sortedBy { it.sortOrder }.map { "${it.description}|${it.owner}|${it.dueHint}" }
+            if (oldTasks != newTasks) {
+                val added = updatedActions.size - previous.actionItems.size
+                changedSections += if (added > 0) "penambahan $added tugas" else "daftar tugas"
+            }
+            if (updatedMeeting.participants != previous.meeting.participants ||
+                updatedMeeting.agenda != previous.meeting.agenda ||
+                updatedMeeting.openIssues != previous.meeting.openIssues
+            ) {
+                changedSections += "detail MoM"
+            }
+            return when {
+                changedSections.isEmpty() -> "Tidak ada perubahan baru pada ringkasan."
+                changedSections.size == 1 -> "Perubahan ${changedSections.first()} sudah diterapkan."
+                changedSections.size == 2 -> "Perubahan ${changedSections[0]} & ${changedSections[1]} sudah diterapkan."
+                else -> "Perubahan ${changedSections.take(2).joinToString(", ")} & lainnya sudah diterapkan."
+            }
+        }
 
         internal fun formatCompactTokens(tokens: Long): String = when {
             tokens >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", tokens / 1_000_000.0)

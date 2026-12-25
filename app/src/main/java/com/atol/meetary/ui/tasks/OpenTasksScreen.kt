@@ -59,6 +59,7 @@ import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MarkdownInlineText
+import com.atol.meetary.ui.components.MeetarySnackbarHost
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTonalIconButton
@@ -105,7 +106,7 @@ fun OpenTasksScreen(
 
     Scaffold(
         containerColor = colors.paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { MeetarySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {

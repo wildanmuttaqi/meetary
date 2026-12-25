@@ -77,14 +77,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.atol.meetary.data.local.BrainstormItem
 import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.local.MindMapNode
+import com.atol.meetary.ui.components.AiEditBottomSheet
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MarkdownContent
 import com.atol.meetary.ui.components.MarkdownInlineText
+import com.atol.meetary.ui.components.MeetarySnackbarHost
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
@@ -104,6 +107,8 @@ fun DocumentBreakdownScreen(
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isEditingBrainstorm by viewModel.isEditingBrainstorm.collectAsStateWithLifecycle()
+    val brainstormEditError by viewModel.brainstormEditError.collectAsStateWithLifecycle()
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -116,6 +121,8 @@ fun DocumentBreakdownScreen(
     var showOverflow by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAssignProjectDialog by remember { mutableStateOf(false) }
+    var showBrainstormAiSheet by remember { mutableStateOf(false) }
+    var brainstormInstructionDraft by remember { mutableStateOf("") }
     var addNodeParentId by remember { mutableStateOf<String?>(null) }
     var newNodeLabel by remember { mutableStateOf("") }
     var newNodeNote by remember { mutableStateOf("") }
@@ -278,9 +285,41 @@ fun DocumentBreakdownScreen(
         )
     }
 
+    if (showBrainstormAiSheet && ready != null) {
+        AiEditBottomSheet(
+            title = strings.brainstormEditDialogTitle,
+            subtitle = strings.brainstormEditDialogHelper,
+            placeholder = strings.brainstormEditPlaceholder,
+            quickSuggestions = listOf(
+                strings.brainstormQuickImproveChip,
+                strings.brainstormQuickRiskChip,
+                strings.brainstormQuickReplaceChip
+            ),
+            instruction = brainstormInstructionDraft,
+            onInstructionChange = {
+                brainstormInstructionDraft = it
+                if (brainstormEditError != null) viewModel.clearBrainstormEditError()
+            },
+            isApplying = isEditingBrainstorm,
+            applyingLabel = strings.brainstormApplyingLabel,
+            applyButtonLabel = strings.aiEditApplyCta,
+            errorMessage = brainstormEditError,
+            onDismiss = {
+                viewModel.clearBrainstormEditError()
+                showBrainstormAiSheet = false
+            },
+            onApply = {
+                viewModel.applyAiEditBrainstorming(brainstormInstructionDraft) {
+                    brainstormInstructionDraft = ""
+                    showBrainstormAiSheet = false
+                }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = colors.paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { MeetarySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {},
@@ -791,59 +830,151 @@ fun DocumentBreakdownScreen(
                                     }
 
                                     2 -> {
+                                        val resolvedBrainstormItems = remember(doc.brainstormItems, doc.brainstormPrompts) {
+                                            doc.brainstormItems.ifEmpty {
+                                                doc.brainstormPrompts.map { BrainstormItem(question = it) }
+                                            }
+                                        }
                                         LazyColumn(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .navigationBarsPadding(),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             item(key = "brainstorm_hdr") {
-                                                Text(
-                                                    text = strings.brainstormPromptsTitle,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = colors.ink,
+                                                Row(
                                                     modifier = Modifier
-                                                        .padding(start = 4.dp)
-                                                        .semantics { heading() }
-                                                )
-                                            }
-                                            itemsIndexed(doc.brainstormPrompts, key = { i, _ -> "bp_$i" }) { idx, prompt ->
-                                                ModernSurfaceCard(
-                                                    cornerRadius = 14.dp,
-                                                    contentPadding = PaddingValues(16.dp)
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 2.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Row(verticalAlignment = Alignment.Top) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(26.dp)
-                                                                .clip(CircleShape)
-                                                                .background(colors.slateSoft),
-                                                            contentAlignment = Alignment.Center
+                                                    Text(
+                                                        text = strings.brainstormPromptsTitle,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = colors.ink,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .semantics { heading() }
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Surface(
+                                                        onClick = {
+                                                            viewModel.clearBrainstormEditError()
+                                                            showBrainstormAiSheet = true
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = colors.accentSoft,
+                                                        border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.35f))
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
                                                         ) {
+                                                            Icon(
+                                                                imageVector = LucideIcons.Sparkles,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(14.dp),
+                                                                tint = colors.terracotta
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
                                                             Text(
-                                                                text = "%02d".format(idx + 1),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colors.slateInk
+                                                                text = strings.brainstormEditAiCta,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = colors.terracotta
                                                             )
                                                         }
-                                                        Spacer(modifier = Modifier.width(10.dp))
-                                                        MarkdownContent(
-                                                            markdown = prompt,
-                                                            bodyStyle = MaterialTheme.typography.bodyMedium,
-                                                            bodyColor = colors.ink,
-                                                            blockSpacing = 4.dp,
-                                                            modifier = Modifier.weight(1f)
-                                                        )
                                                     }
+                                                }
+                                            }
+
+                                            itemsIndexed(resolvedBrainstormItems, key = { i, _ -> "bp_$i" }) { idx, item ->
+                                                ModernSurfaceCard(
+                                                    cornerRadius = 16.dp,
+                                                    contentPadding = PaddingValues(16.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(26.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(colors.slateSoft),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Text(
+                                                                    text = "%02d".format(idx + 1),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.slateInk
+                                                                )
+                                                            }
+                                                            if (item.focusArea.isNotBlank()) {
+                                                                ModernPillBadge(
+                                                                    text = item.focusArea,
+                                                                    textColor = colors.terracotta,
+                                                                    containerColor = colors.accentSoft
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
                                                     Spacer(modifier = Modifier.height(10.dp))
+
+                                                    MarkdownContent(
+                                                        markdown = item.question,
+                                                        bodyStyle = MaterialTheme.typography.titleSmall,
+                                                        bodyColor = colors.ink,
+                                                        blockSpacing = 4.dp
+                                                    )
+
+                                                    if (item.purpose.isNotBlank()) {
+                                                        Spacer(modifier = Modifier.height(10.dp))
+                                                        Surface(
+                                                            color = colors.sheetTinted,
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            border = BorderStroke(1.dp, colors.rule.copy(alpha = 0.7f)),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = strings.brainstormPurposeLabel,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.slateInk
+                                                                )
+                                                                MarkdownContent(
+                                                                    markdown = item.purpose,
+                                                                    bodyStyle = MaterialTheme.typography.bodySmall,
+                                                                    bodyColor = colors.inkMuted,
+                                                                    blockSpacing = 3.dp
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Spacer(modifier = Modifier.height(12.dp))
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.End
                                                     ) {
                                                         Surface(
                                                             onClick = {
-                                                                viewModel.addChildNode(doc.mindMapRoot.id, prompt.take(64), prompt)
+                                                                val noteText = if (item.purpose.isNotBlank()) {
+                                                                    "${item.question}\n${strings.brainstormPurposeLabel}: ${item.purpose}"
+                                                                } else {
+                                                                    item.question
+                                                                }
+                                                                viewModel.addChildNode(doc.mindMapRoot.id, item.question.take(64), noteText)
                                                                 scope.launch {
                                                                     snackbarHostState.showSnackbar(strings.addedToMindMapSnackbar)
                                                                 }

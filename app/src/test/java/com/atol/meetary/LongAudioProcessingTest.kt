@@ -3,6 +3,8 @@ package com.atol.meetary
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.AppLanguage
 import com.atol.meetary.data.local.AudioChunkEntity
+import com.atol.meetary.data.local.BrainstormItem
+import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.SummaryLanguage
@@ -265,5 +267,77 @@ class LongAudioProcessingTest {
         assertTrue(highDemand503.contains("HTTP 503"))
         assertTrue(highDemand503.contains("bukan kuota Anda habis"))
         assertTrue(highDemand503.contains("14/500 RPD"))
+    }
+
+    @Test
+    fun conciseAiEditNotification_summarizesExactChangedSectionsBriefly() {
+        val baseMeeting = MeetingEntity(
+            id = "m9",
+            title = "Sync",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 1000L,
+            overview = "Lama"
+        )
+        val details = MeetingWithDetails(
+            meeting = baseMeeting,
+            chunks = emptyList(),
+            actionItems = emptyList()
+        )
+        val onlyOverview = MeetingRepository.buildConciseAiEditNotification(
+            previous = details,
+            updatedMeeting = baseMeeting.copy(overview = "Baru lebih lengkap"),
+            updatedActions = emptyList()
+        )
+        assertEquals("Perubahan ikhtisar sudah diterapkan.", onlyOverview)
+
+        val addedTask = MeetingRepository.buildConciseAiEditNotification(
+            previous = details,
+            updatedMeeting = baseMeeting,
+            updatedActions = listOf(
+                ActionItemEntity(id = "t1", meetingId = "m9", description = "Revisi UI", owner = "Budi")
+            )
+        )
+        assertEquals("Perubahan penambahan 1 tugas sudah diterapkan.", addedTask)
+    }
+
+    @Test
+    fun brainstormAiEdit_parsesQuestionsWithPurposeAndFocusArea() {
+        val doc = DocumentBreakdownEntity(
+            id = "d1",
+            title = "PRD SmartPark",
+            documentSummary = "Aplikasi parkir pintar.",
+            brainstormItems = listOf(
+                BrainstormItem(question = "Bagaimana jika offline?", purpose = "Menjaga gate tetap berfungsi.", focusArea = "Risiko")
+            ),
+            createdAtMillis = 1000L,
+            updatedAtMillis = 1000L
+        )
+        val prompt = GeminiPrompts.buildAiEditBrainstormingPrompt(
+            doc = doc,
+            userInstruction = "Tambahkan pertanyaan soal keamanan QR",
+            summaryLanguage = SummaryLanguage.ID,
+            appLanguage = AppLanguage.ID
+        )
+        assertTrue(prompt.contains("PRD SmartPark"))
+        assertTrue(prompt.contains("Maksud & Tujuan"))
+        assertTrue(prompt.contains("Tambahkan pertanyaan soal keamanan QR"))
+
+        val parsed = GeminiPrompts.parseAiBrainstormEdit(
+            """
+            {
+              "changeSummary": "Pertanyaan keamanan QR ditambahkan.",
+              "brainstormItems": [
+                {
+                  "question": "Bagaimana mencegah penyalahgunaan screenshot QR di gate keluar?",
+                  "purpose": "Mencegah kecurangan tarif dan memastikan validasi sesi parkir akurat.",
+                  "focusArea": "Keamanan"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        assertEquals(1, parsed.brainstormItems.size)
+        assertEquals("Keamanan", parsed.brainstormItems[0].focusArea)
+        assertTrue(parsed.brainstormItems[0].purpose.contains("kecurangan"))
     }
 }

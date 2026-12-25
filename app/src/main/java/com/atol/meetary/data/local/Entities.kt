@@ -84,6 +84,13 @@ data class MindMapNode(
 )
 
 @Serializable
+data class BrainstormItem(
+    val question: String = "",
+    val purpose: String = "",
+    val focusArea: String = ""
+)
+
+@Serializable
 @Entity(tableName = "projects")
 data class ProjectEntity(
     @PrimaryKey val id: String,
@@ -141,6 +148,7 @@ data class DocumentBreakdownEntity(
     val processSteps: List<String> = emptyList(),
     val workflowMermaid: String = "",
     val brainstormPrompts: List<String> = emptyList(),
+    val brainstormItems: List<BrainstormItem> = emptyList(),
     val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = ""),
     val status: DocumentBreakdownStatus = DocumentBreakdownStatus.ANALYZING,
     val errorMessage: String? = null,
@@ -351,6 +359,13 @@ class MeetaryConverters {
     @TypeConverter
     fun toMindMapNode(raw: String): MindMapNode =
         if (raw.isBlank()) MindMapNode() else runCatching { json.decodeFromString<MindMapNode>(raw) }.getOrDefault(MindMapNode())
+
+    @TypeConverter
+    fun fromBrainstormItemList(items: List<BrainstormItem>): String = json.encodeToString(items)
+
+    @TypeConverter
+    fun toBrainstormItemList(raw: String): List<BrainstormItem> =
+        if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<BrainstormItem>>(raw) }.getOrDefault(emptyList())
 
     @TypeConverter
     fun fromMeetingStatus(status: MeetingStatus): String = status.name

@@ -8,8 +8,10 @@ import com.atol.meetary.AppContainer
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.ProjectListItem
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -37,6 +39,12 @@ class DocumentBreakdownViewModel(
 
     private val eventsChannel = Channel<DocumentDetailEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
+
+    private val _isEditingBrainstorm = MutableStateFlow(false)
+    val isEditingBrainstorm: StateFlow<Boolean> = _isEditingBrainstorm.asStateFlow()
+
+    private val _brainstormEditError = MutableStateFlow<String?>(null)
+    val brainstormEditError: StateFlow<String?> = _brainstormEditError.asStateFlow()
 
     val uiState: StateFlow<DocumentDetailUiState> = combine(
         container.repository.observeDocumentBreakdown(docId),
@@ -68,6 +76,27 @@ class DocumentBreakdownViewModel(
     fun retryAnalysis() {
         viewModelScope.launch {
             container.repository.retryDocumentBreakdown(docId)
+        }
+    }
+
+    fun clearBrainstormEditError() {
+        _brainstormEditError.value = null
+    }
+
+    fun applyAiEditBrainstorming(instruction: String, onSuccessClose: () -> Unit) {
+        if (_isEditingBrainstorm.value || instruction.isBlank()) return
+        viewModelScope.launch {
+            _isEditingBrainstorm.value = true
+            _brainstormEditError.value = null
+            container.repository.applyAiEditToDocumentBrainstorming(docId, instruction)
+                .onSuccess { summary ->
+                    onSuccessClose()
+                    eventsChannel.send(DocumentDetailEvent.ShowMessage(summary))
+                }
+                .onFailure { err ->
+                    _brainstormEditError.value = err.localizedMessage ?: "AI edit failed"
+                }
+            _isEditingBrainstorm.value = false
         }
     }
 

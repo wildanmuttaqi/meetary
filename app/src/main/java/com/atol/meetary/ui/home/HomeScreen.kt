@@ -94,6 +94,7 @@ import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.MeetaryMastheadTitle
+import com.atol.meetary.ui.components.MeetarySnackbarHost
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
@@ -324,7 +325,7 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = colors.paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { MeetarySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             if (inSelectionMode) {
                 SelectionTopAppBar(

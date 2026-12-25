@@ -107,6 +107,7 @@ import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.media.PhotoWatermarkManager
+import com.atol.meetary.ui.components.AiEditBottomSheet
 import com.atol.meetary.ui.components.ChunkRow
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
@@ -114,6 +115,7 @@ import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MarkdownContent
 import com.atol.meetary.ui.components.MarkdownInlineText
+import com.atol.meetary.ui.components.MeetarySnackbarHost
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
 import com.atol.meetary.ui.components.ModernTabAnimatedContent
@@ -361,127 +363,32 @@ fun DetailScreen(
     }
 
     if (showAiEditDialog && readyDetails != null) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!isApplyingAiEdit) {
-                    viewModel.clearAiEditError()
+        AiEditBottomSheet(
+            title = strings.aiEditDialogTitle,
+            subtitle = strings.aiEditDialogHelper,
+            placeholder = strings.aiEditInputPlaceholder,
+            quickSuggestions = listOf(
+                strings.aiEditQuickTasksChip,
+                strings.aiEditQuickDetailsChip,
+                strings.aiEditQuickDecisionsChip
+            ),
+            instruction = aiEditInstructionDraft,
+            onInstructionChange = {
+                aiEditInstructionDraft = it
+                if (aiEditError != null) viewModel.clearAiEditError()
+            },
+            isApplying = isApplyingAiEdit,
+            applyingLabel = strings.aiEditApplyingLabel,
+            applyButtonLabel = strings.aiEditApplyCta,
+            errorMessage = aiEditError,
+            onDismiss = {
+                viewModel.clearAiEditError()
+                showAiEditDialog = false
+            },
+            onApply = {
+                viewModel.applyAiEdit(aiEditInstructionDraft) {
+                    aiEditInstructionDraft = ""
                     showAiEditDialog = false
-                }
-            },
-            containerColor = colors.sheet,
-            titleContentColor = colors.ink,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = LucideIcons.Sparkles,
-                        contentDescription = null,
-                        tint = colors.terracotta,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(text = strings.aiEditDialogTitle)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.aiEditDialogHelper,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkMuted
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            strings.aiEditQuickTasksChip,
-                            strings.aiEditQuickDetailsChip,
-                            strings.aiEditQuickDecisionsChip
-                        ).forEach { chipPrompt ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    aiEditInstructionDraft = chipPrompt
-                                    viewModel.clearAiEditError()
-                                },
-                                label = { Text(text = chipPrompt, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = colors.paper,
-                                    labelColor = colors.ink
-                                )
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = aiEditInstructionDraft,
-                        onValueChange = {
-                            aiEditInstructionDraft = it
-                            if (aiEditError != null) viewModel.clearAiEditError()
-                        },
-                        placeholder = { Text(text = strings.aiEditInputPlaceholder) },
-                        minLines = 3,
-                        maxLines = 6,
-                        enabled = !isApplyingAiEdit,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (isApplyingAiEdit) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.terracotta
-                            )
-                            Text(
-                                text = strings.aiEditApplyingLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.slateInk
-                            )
-                        }
-                    }
-                    aiEditError?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.applyAiEdit(aiEditInstructionDraft) {
-                            aiEditInstructionDraft = ""
-                            showAiEditDialog = false
-                        }
-                    },
-                    enabled = !isApplyingAiEdit && aiEditInstructionDraft.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.terracotta,
-                        contentColor = colors.onTerracotta
-                    )
-                ) {
-                    Text(text = strings.aiEditApplyCta)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.clearAiEditError()
-                        showAiEditDialog = false
-                    },
-                    enabled = !isApplyingAiEdit
-                ) {
-                    Text(text = strings.cancelLabel, color = colors.inkMuted)
                 }
             }
         )
@@ -836,7 +743,7 @@ fun DetailScreen(
 
     Scaffold(
         containerColor = colors.paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { MeetarySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {},
