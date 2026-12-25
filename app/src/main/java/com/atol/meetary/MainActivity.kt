@@ -1,38 +1,51 @@
 package com.atol.meetary
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.security.BiometricGate
+import com.atol.meetary.security.CrashReporter
 import com.atol.meetary.ui.components.MeetaryMonogram
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.i18n.stringsFor
@@ -47,13 +60,16 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
 
         val container = (application as MeetaryApp).container
+        val previousCrashLog = CrashReporter.readLastCrash(this)
 
         setContent {
             val settings by container.settingsStore.settingsFlow
                 .collectAsStateWithLifecycle(initialValue = UserSettings())
+
+            var activeCrashLog by remember { mutableStateOf(previousCrashLog) }
 
             val isDark = when (settings.themePreference) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
@@ -61,16 +77,18 @@ class MainActivity : FragmentActivity() {
                 ThemePreference.DARK -> true
             }
 
-            SideEffect {
-                val barStyle = if (isDark) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            LaunchedEffect(isDark) {
+                runCatching {
+                    val barStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle
+                    )
                 }
-                enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
-                )
             }
 
             val strings = stringsFor(settings.appLanguage)
@@ -81,24 +99,38 @@ class MainActivity : FragmentActivity() {
                         BiometricGate.isAvailable(this) &&
                         !isUnlocked
 
-                    if (requiresLock) {
-                        LaunchedEffect(Unit) {
-                            triggerBiometricUnlock(
-                                title = strings.biometricPromptTitle,
-                                subtitle = strings.biometricPromptSubtitle
+                    when {
+                        activeCrashLog != null -> {
+                            CrashDiagnosticScreen(
+                                stackTrace = activeCrashLog.orEmpty(),
+                                onDismiss = {
+                                    CrashReporter.clearLastCrash(this)
+                                    activeCrashLog = null
+                                }
                             )
                         }
-                        EditorialLockScreen(
-                            errorMessage = lockError,
-                            onUnlock = {
+
+                        requiresLock -> {
+                            LaunchedEffect(Unit) {
                                 triggerBiometricUnlock(
                                     title = strings.biometricPromptTitle,
                                     subtitle = strings.biometricPromptSubtitle
                                 )
                             }
-                        )
-                    } else {
-                        MeetaryNavHost(container = container)
+                            EditorialLockScreen(
+                                errorMessage = lockError,
+                                onUnlock = {
+                                    triggerBiometricUnlock(
+                                        title = strings.biometricPromptTitle,
+                                        subtitle = strings.biometricPromptSubtitle
+                                    )
+                                }
+                            )
+                        }
+
+                        else -> {
+                            MeetaryNavHost(container = container)
+                        }
                     }
                 }
             }
@@ -124,6 +156,82 @@ class MainActivity : FragmentActivity() {
                 lockError = message
             }
         )
+    }
+}
+
+@Composable
+private fun CrashDiagnosticScreen(
+    stackTrace: String,
+    onDismiss: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper)
+            .safeDrawingPadding()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        MeetaryMonogram(boxSize = 40.dp)
+        Text(
+            text = "Laporan Crash Sebelumnya",
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.ink
+        )
+        Text(
+            text = "Salin log di bawah ini bila masih terjadi kendala, lalu lanjutkan membuka aplikasi.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkMuted
+        )
+        Surface(
+            color = colors.sheet,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, colors.rule),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            Text(
+                text = stackTrace,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.ink,
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Meetary Crash Log", stackTrace))
+                    copied = true
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, colors.rule)
+            ) {
+                Text(text = if (copied) "Log Disalin" else "Salin Log", color = colors.ink)
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.terracotta,
+                    contentColor = colors.onTerracotta
+                )
+            ) {
+                Text(text = "Lanjutkan")
+            }
+        }
     }
 }
 

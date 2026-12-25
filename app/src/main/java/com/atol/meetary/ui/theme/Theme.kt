@@ -65,7 +65,7 @@ fun MeetaryTheme(
 
     val editorialColors = if (useDark) DarkEditorialColors else LightEditorialColors
     val materialScheme = if (useDark) DarkMaterialColorScheme else LightMaterialColorScheme
-    val reducedMotion = !ValueAnimator.areAnimatorsEnabled()
+    val reducedMotion = runCatching { !ValueAnimator.areAnimatorsEnabled() }.getOrDefault(false)
 
     CompositionLocalProvider(
         LocalEditorialColors provides editorialColors,

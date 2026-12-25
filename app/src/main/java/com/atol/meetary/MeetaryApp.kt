@@ -10,6 +10,7 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.recording.ChunkAudioPlayer
 import com.atol.meetary.recording.RecordingController
+import com.atol.meetary.security.CrashReporter
 
 class AppContainer(application: Application) {
     val database: MeetaryDatabase = MeetaryDatabase.getInstance(application)
@@ -37,6 +38,7 @@ class MeetaryApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         container = AppContainer(this)
     }
 }

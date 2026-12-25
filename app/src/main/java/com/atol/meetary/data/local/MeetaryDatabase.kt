@@ -139,6 +139,7 @@ abstract class MeetaryDatabase : RoomDatabase() {
                     "meetary.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }

@@ -165,7 +165,11 @@ class AudioImportChunker(private val context: Context) {
                 }
 
                 bufferInfo.presentationTimeUs = (sampleTimeUs - chunkStartUs).coerceAtLeast(0L)
-                bufferInfo.flags = extractor.sampleFlags
+                bufferInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
                 muxer?.writeSampleData(muxerTrack, buffer, bufferInfo)
                 lastSampleUs = sampleTimeUs
                 extractor.advance()

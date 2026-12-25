@@ -1,7 +1,6 @@
 package com.atol.meetary.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -22,14 +21,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.atol.meetary.R
+import com.atol.meetary.ui.theme.InkLight
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import com.atol.meetary.ui.theme.PaperLight
+import com.atol.meetary.ui.theme.TerracottaLight
 
-// Uses the exact same vector mark and warm paper tile as the Android adaptive launcher icon.
+// Draws the exact 64x64 vector geometry as ic_launcher_foreground.xml directly on Canvas.
 @Composable
 fun MeetaryMonogram(
     modifier: Modifier = Modifier,
@@ -46,11 +46,41 @@ fun MeetaryMonogram(
             .padding((boxSize.value * 0.08f).dp),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_meetary_mark),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize()
-        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val sx = size.width / 64f
+            val sy = size.height / 64f
+
+            val mPath = Path().apply {
+                moveTo(14f * sx, 47f * sy)
+                lineTo(14f * sx, 18f * sy)
+                lineTo(20.2f * sx, 18f * sy)
+                lineTo(32f * sx, 35.8f * sy)
+                lineTo(43.8f * sx, 18f * sy)
+                lineTo(50f * sx, 18f * sy)
+                lineTo(50f * sx, 47f * sy)
+                lineTo(44.2f * sx, 47f * sy)
+                lineTo(44.2f * sx, 28.4f * sy)
+                lineTo(33.8f * sx, 43.8f * sy)
+                lineTo(30.2f * sx, 43.8f * sy)
+                lineTo(19.8f * sx, 28.4f * sy)
+                lineTo(19.8f * sx, 47f * sy)
+                close()
+            }
+            drawPath(path = mPath, color = InkLight)
+
+            // Serif terminals matching ic_launcher_foreground.xml
+            drawRect(InkLight, Offset(11.5f * sx, 17f * sy), Size(10f * sx, 2.4f * sy))
+            drawRect(InkLight, Offset(42.5f * sx, 17f * sy), Size(10f * sx, 2.4f * sy))
+            drawRect(InkLight, Offset(11.5f * sx, 45.6f * sy), Size(10.8f * sx, 2.4f * sy))
+            drawRect(InkLight, Offset(41.7f * sx, 45.6f * sy), Size(10.8f * sx, 2.4f * sy))
+
+            // Terracotta recording dot
+            drawCircle(
+                color = TerracottaLight,
+                radius = 4.3f * minOf(sx, sy),
+                center = Offset(50.5f * sx, 12.5f * sy)
+            )
+        }
     }
 }
 
