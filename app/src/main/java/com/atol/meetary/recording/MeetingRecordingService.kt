@@ -391,31 +391,37 @@ class MeetingRecordingService : Service() {
         val pauseOrResumeAction = if (isPaused) {
             NotificationCompat.Action.Builder(
                 android.R.drawable.ic_media_play,
-                "Resume",
+                "Lanjutkan",
                 servicePendingIntent(ACTION_RESUME, 1)
             ).build()
         } else {
             NotificationCompat.Action.Builder(
                 android.R.drawable.ic_media_pause,
-                "Pause",
+                "Jeda",
                 servicePendingIntent(ACTION_PAUSE, 2)
             ).build()
         }
 
         val stopAction = NotificationCompat.Action.Builder(
             android.R.drawable.ic_menu_close_clear_cancel,
-            "Stop",
+            "Hentikan",
             servicePendingIntent(ACTION_STOP, 3)
         ).build()
 
-        val statusLabel = if (isPaused) "Paused" else "Recording"
+        val statusLabel = if (isPaused) "Rekaman dijeda" else "Merekam di latar belakang"
         val elapsedLabel = MeetingRepository.formatTimestamp(totalElapsedMillis)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_meetary_mic)
             .setContentTitle(activeMeetingTitle.ifBlank { getString(R.string.app_name) })
-            .setContentText("$statusLabel  $elapsedLabel  Chunk #$chunkSequenceIndex")
+            .setContentText("$statusLabel · $elapsedLabel · Segmen #$chunkSequenceIndex")
+            .setSubText(if (isPaused) "Dijeda" else "Rekaman aktif")
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
+            .setSilent(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
             .addAction(pauseOrResumeAction)
@@ -441,10 +447,13 @@ class MeetingRecordingService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = getString(R.string.notification_channel_desc)
-            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)
     }
@@ -460,7 +469,7 @@ class MeetingRecordingService : Service() {
         const val EXTRA_PROJECT_ID = "extra_project_id"
         const val EXTRA_TEMPLATE = "extra_template"
 
-        private const val CHANNEL_ID = "meetary_recording_channel"
+        private const val CHANNEL_ID = "meetary_recording_live_v2"
         private const val NOTIFICATION_ID = 4201
         private const val TICK_INTERVAL_MS = 100L
         private const val MIN_CHUNK_DURATION_MS = 800L

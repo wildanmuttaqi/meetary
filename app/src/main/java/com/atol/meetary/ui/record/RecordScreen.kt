@@ -119,6 +119,26 @@ fun RecordScreen(
             PackageManager.PERMISSION_GRANTED
     }
 
+    var askedNotificationOnce by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.startRecording()
+    }
+
+    fun startRecordingWithNotificationCheck() {
+        val needsNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !askedNotificationOnce &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needsNotifPerm) {
+            askedNotificationOnce = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.startRecording()
+        }
+    }
+
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Main.immediate) {
             viewModel.navEvents.collect { event ->
@@ -434,7 +454,7 @@ fun RecordScreen(
                             }
                             Spacer(modifier = Modifier.height(20.dp))
                             Button(
-                                onClick = viewModel::startRecording,
+                                onClick = ::startRecordingWithNotificationCheck,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(54.dp),
