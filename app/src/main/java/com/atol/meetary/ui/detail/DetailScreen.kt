@@ -96,7 +96,6 @@ import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
-import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.NotebookRule
@@ -801,10 +800,10 @@ fun DetailScreen(
                             .fillMaxSize()
                             .widthIn(max = 720.dp)
                     ) {
-                        ModernSurfaceCard(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            cornerRadius = 20.dp,
-                            contentPadding = PaddingValues(18.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
                         ) {
                             val metaParts = buildList {
                                 add(formattedDate)
@@ -819,7 +818,7 @@ fun DetailScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = meeting.title,
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = colors.ink,
                                 modifier = Modifier.semantics { heading() }
                             )
@@ -868,8 +867,7 @@ fun DetailScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .navigationBarsPadding(),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)
                                 ) {
                                     if (meeting.status == MeetingStatus.FINALIZING) {
                                         item(key = "finalizing_banner") {
@@ -971,7 +969,7 @@ fun DetailScreen(
                                     }
 
                                     item(key = "overview_section") {
-                                        ModernSurfaceCard {
+                                        Column {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -979,7 +977,7 @@ fun DetailScreen(
                                             ) {
                                                 Text(
                                                     text = strings.overviewSectionTitle,
-                                                    style = MaterialTheme.typography.titleMedium,
+                                                    style = MaterialTheme.typography.headlineSmall,
                                                     color = colors.ink,
                                                     modifier = Modifier.semantics { heading() }
                                                 )
@@ -1002,9 +1000,11 @@ fun DetailScreen(
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
                                                 text = meeting.overview.ifBlank { strings.finalizingBannerBody },
-                                                style = MaterialTheme.typography.bodyMedium,
+                                                style = MaterialTheme.typography.bodyLarge,
                                                 color = if (meeting.overview.isBlank()) colors.inkMuted else colors.ink
                                             )
+                                            Spacer(modifier = Modifier.height(20.dp))
+                                            NotebookRule()
                                         }
                                     }
 
@@ -1012,10 +1012,10 @@ fun DetailScreen(
                                         item(key = "discussion_topics_header") {
                                             Text(
                                                 text = strings.momDiscussionTitle,
-                                                style = MaterialTheme.typography.titleMedium,
+                                                style = MaterialTheme.typography.headlineSmall,
                                                 color = colors.ink,
                                                 modifier = Modifier
-                                                    .padding(top = 4.dp, start = 4.dp)
+                                                    .padding(top = 18.dp, bottom = 10.dp)
                                                     .semantics { heading() }
                                             )
                                         }
@@ -1023,40 +1023,47 @@ fun DetailScreen(
                                             items = meeting.discussionTopics,
                                             key = { idx, _ -> "topic_$idx" }
                                         ) { idx, topic ->
-                                            ModernSurfaceCard(cornerRadius = 14.dp, contentPadding = PaddingValues(14.dp)) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
                                                 Row(verticalAlignment = Alignment.Top) {
-                                                    ModernPillBadge(
+                                                    Text(
                                                         text = "%02d".format(idx + 1),
-                                                        textColor = colors.slateInk,
-                                                        containerColor = colors.slateSoft
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.slateInk,
+                                                        modifier = Modifier.padding(top = 3.dp, end = 10.dp)
                                                     )
-                                                    Spacer(modifier = Modifier.width(10.dp))
                                                     Text(
                                                         text = topic.topic,
-                                                        style = MaterialTheme.typography.titleSmall,
+                                                        style = MaterialTheme.typography.titleMedium,
                                                         color = colors.ink,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .padding(top = 2.dp)
+                                                        modifier = Modifier.weight(1f)
                                                     )
                                                 }
                                                 if (topic.summary.isNotBlank()) {
-                                                    Spacer(modifier = Modifier.height(8.dp))
                                                     Text(
                                                         text = topic.summary,
                                                         style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.inkMuted
+                                                        color = colors.ink,
+                                                        modifier = Modifier.padding(start = 26.dp)
                                                     )
                                                 }
                                                 if (topic.outcome.isNotBlank()) {
-                                                    Spacer(modifier = Modifier.height(6.dp))
                                                     Text(
                                                         text = "${strings.momOutcomeLabel} ${topic.outcome}",
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = colors.slateInk
+                                                        color = colors.slateInk,
+                                                        modifier = Modifier.padding(start = 26.dp)
                                                     )
                                                 }
                                             }
+                                        }
+                                        item(key = "discussion_topics_rule") {
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            NotebookRule()
                                         }
                                     }
 
@@ -1064,13 +1071,13 @@ fun DetailScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(top = 4.dp, start = 4.dp),
+                                                .padding(top = 18.dp, bottom = 6.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 text = strings.decisionsSectionTitle,
-                                                style = MaterialTheme.typography.titleMedium,
+                                                style = MaterialTheme.typography.headlineSmall,
                                                 color = colors.ink,
                                                 modifier = Modifier.semantics { heading() }
                                             )
@@ -1094,37 +1101,42 @@ fun DetailScreen(
 
                                     if (meeting.decisions.isEmpty()) {
                                         item(key = "decisions_empty") {
-                                            ModernSurfaceCard(cornerRadius = 14.dp, contentPadding = PaddingValues(14.dp)) {
-                                                Text(
-                                                    text = strings.noDecisionsText,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = colors.inkMuted
-                                                )
-                                            }
+                                            Text(
+                                                text = strings.noDecisionsText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.inkMuted,
+                                                modifier = Modifier.padding(bottom = 18.dp)
+                                            )
+                                            NotebookRule()
                                         }
                                     } else {
                                         itemsIndexed(
                                             items = meeting.decisions,
                                             key = { idx, _ -> "decision_$idx" }
                                         ) { idx, decision ->
-                                            ModernSurfaceCard(cornerRadius = 14.dp, contentPadding = PaddingValues(14.dp)) {
-                                                Row(verticalAlignment = Alignment.Top) {
-                                                    ModernPillBadge(
-                                                        text = "%02d".format(idx + 1),
-                                                        textColor = colors.terracotta,
-                                                        containerColor = colors.accentSoft
-                                                    )
-                                                    Spacer(modifier = Modifier.width(10.dp))
-                                                    Text(
-                                                        text = decision,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.ink,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .padding(top = 1.dp)
-                                                    )
-                                                }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 7.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    text = "%02d".format(idx + 1),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.terracotta,
+                                                    modifier = Modifier.padding(top = 3.dp, end = 12.dp)
+                                                )
+                                                Text(
+                                                    text = decision,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = colors.ink,
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                             }
+                                        }
+                                        item(key = "decisions_rule") {
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            NotebookRule()
                                         }
                                     }
 
@@ -1592,10 +1604,11 @@ private fun ActionItemRow(
         .filter { it.isNotBlank() }
         .joinToString("  |  ")
 
-    ModernSurfaceCard(
-        onClick = { onToggle(!item.isCompleted) },
-        cornerRadius = 14.dp,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle(!item.isCompleted) }
+            .padding(vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Checkbox(
