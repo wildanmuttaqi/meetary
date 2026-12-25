@@ -349,6 +349,17 @@ interface AppStrings {
     val photoAddedSnackbar: String
     val photoDeleteCta: String
     val photoPreviewTitle: String
+
+    // v1.10.0: Open source document, template-first audio import, compact sticky bar
+    val openSourceFileCta: String
+    val noAppToOpenFileError: String
+    val importTemplateSheetTitle: String
+    val importTemplateSheetSubtitle: String
+    val importTemplateContinueCta: String
+    val templateDescription: (MeetingTemplate) -> String
+    val compactRecordShortCta: String
+    val compactUploadShortCta: String
+    val searchDocumentsPlaceholder: String
 }
 
 @Immutable
@@ -704,6 +715,24 @@ object IndonesianStrings : AppStrings {
     override val photoAddedSnackbar = "Foto dokumentasi ditambahkan."
     override val photoDeleteCta = "Hapus Foto"
     override val photoPreviewTitle = "Pratinjau Foto Watermark"
+
+    override val openSourceFileCta = "Buka Dokumen"
+    override val noAppToOpenFileError = "Tidak ada aplikasi di perangkat untuk membuka jenis file ini."
+    override val importTemplateSheetTitle = "Pilih Template Ringkasan"
+    override val importTemplateSheetSubtitle = "Tentukan format MoM terlebih dahulu sebelum memilih file audio atau rekaman layar."
+    override val importTemplateContinueCta = "Pilih File Audio / Video"
+    override val templateDescription: (MeetingTemplate) -> String = { t ->
+        when (t) {
+            MeetingTemplate.GENERAL -> "Agenda, pembahasan per topik, keputusan & daftar tugas"
+            MeetingTemplate.STANDUP -> "Progres selesai, sedang dikerjakan & hambatan tim"
+            MeetingTemplate.INTERVIEW -> "Latar belakang kandidat, kelebihan, catatan & tindak lanjut"
+            MeetingTemplate.CLIENT -> "Kebutuhan klien, kesepakatan ruang lingkup, deliverable & risiko"
+            MeetingTemplate.LECTURE -> "Intisari materi, konsep utama, kesimpulan & pertanyaan lanjutan"
+        }
+    }
+    override val compactRecordShortCta = "Rekam"
+    override val compactUploadShortCta = "Unggah"
+    override val searchDocumentsPlaceholder = "Cari judul dokumen, file, atau ringkasan"
 }
 
 @Immutable
@@ -1059,6 +1088,24 @@ object EnglishStrings : AppStrings {
     override val photoAddedSnackbar = "Photo added to meeting."
     override val photoDeleteCta = "Delete Photo"
     override val photoPreviewTitle = "Watermarked Photo Preview"
+
+    override val openSourceFileCta = "Open File"
+    override val noAppToOpenFileError = "No app found on this device to open this file type."
+    override val importTemplateSheetTitle = "Choose Summary Template"
+    override val importTemplateSheetSubtitle = "Pick your MoM structure first before choosing an audio or screen-recording file."
+    override val importTemplateContinueCta = "Choose Audio / Video File"
+    override val templateDescription: (MeetingTemplate) -> String = { t ->
+        when (t) {
+            MeetingTemplate.GENERAL -> "Agenda, structured discussion points, decisions & action items"
+            MeetingTemplate.STANDUP -> "Completed updates, work in progress & blockers"
+            MeetingTemplate.INTERVIEW -> "Candidate background, strengths, concerns & next steps"
+            MeetingTemplate.CLIENT -> "Client requirements, commercial scope, deliverables & risks"
+            MeetingTemplate.LECTURE -> "Main thesis, core concepts, conclusions & follow-ups"
+        }
+    }
+    override val compactRecordShortCta = "Record"
+    override val compactUploadShortCta = "Upload"
+    override val searchDocumentsPlaceholder = "Search document title, filename, or summary"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

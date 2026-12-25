@@ -2,6 +2,7 @@ package com.atol.meetary.data.repository
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -43,6 +44,7 @@ import com.atol.meetary.data.remote.GeminiModelOption
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.remote.TokenUsageReport
 import com.atol.meetary.export.EditorialExporter
+import com.atol.meetary.export.ExportedPdfResult
 import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.worker.ActionReminderScheduler
@@ -165,7 +167,8 @@ class MeetingRepository(
             sourceFileName = loaded.fileName,
             sourceMimeType = loaded.mimeType,
             textContent = loaded.textContent,
-            pdfBytes = loaded.pdfBytes
+            pdfBytes = loaded.pdfBytes,
+            rawBytesToStore = loaded.rawBytes
         )
     }
 
@@ -176,13 +179,20 @@ class MeetingRepository(
     ): String {
         val cleanedText = rawText.trim()
         require(cleanedText.isNotEmpty()) { "Document text is empty" }
+        val resolvedTitle = titleHint.trim().ifEmpty { "Dokumen SOP" }
+        val slug = resolvedTitle.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifBlank { "dokumen" }
+            .take(48)
         return createAndAnalyzeDocumentBreakdown(
             projectId = projectId,
-            titleHint = titleHint.trim().ifEmpty { "Dokumen SOP" },
-            sourceFileName = "Pasted text",
+            titleHint = resolvedTitle,
+            sourceFileName = "$slug.txt",
             sourceMimeType = "text/plain",
             textContent = cleanedText,
-            pdfBytes = null
+            pdfBytes = null,
+            rawBytesToStore = cleanedText.toByteArray(Charsets.UTF_8)
         )
     }
 
@@ -192,17 +202,26 @@ class MeetingRepository(
         sourceFileName: String,
         sourceMimeType: String,
         textContent: String,
-        pdfBytes: ByteArray?
+        pdfBytes: ByteArray?,
+        rawBytesToStore: ByteArray
     ): String {
         val now = System.currentTimeMillis()
         val settings = settingsStore.getCurrentSettings()
         val docId = UUID.randomUUID().toString()
+        val savedPath = if (rawBytesToStore.isNotEmpty()) {
+            runCatching {
+                documentReader.saveSourceCopy(docId, sourceFileName, rawBytesToStore).absolutePath
+            }.getOrDefault("")
+        } else {
+            ""
+        }
         val initial = DocumentBreakdownEntity(
             id = docId,
             projectId = projectId,
             title = titleHint,
             sourceFileName = sourceFileName,
             sourceMimeType = sourceMimeType,
+            sourceFilePath = savedPath,
             sourceTextExcerpt = textContent.take(3000),
             status = DocumentBreakdownStatus.ANALYZING,
             modelUsed = settings.modelId,
@@ -219,7 +238,21 @@ class MeetingRepository(
 
     suspend fun retryDocumentBreakdown(docId: String) {
         val doc = dao.getDocumentBreakdown(docId) ?: return
-        if (doc.sourceTextExcerpt.isBlank()) {
+        val storedFile = doc.sourceFilePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+        val storedPdfBytes = if (storedFile != null && doc.sourceMimeType.equals("application/pdf", ignoreCase = true)) {
+            runCatching { storedFile.readBytes() }.getOrNull()
+        } else {
+            null
+        }
+        val textToAnalyze = if (storedPdfBytes != null) {
+            ""
+        } else if (storedFile != null && doc.sourceMimeType.startsWith("text/")) {
+            runCatching { storedFile.readText(Charsets.UTF_8) }.getOrDefault(doc.sourceTextExcerpt)
+        } else {
+            doc.sourceTextExcerpt
+        }
+
+        if (storedPdfBytes == null && textToAnalyze.isBlank()) {
             dao.updateDocumentBreakdown(
                 doc.copy(
                     status = DocumentBreakdownStatus.FAILED,
@@ -237,8 +270,38 @@ class MeetingRepository(
             )
         )
         repoScope.launch {
-            runDocumentAnalysis(docId, doc.title, doc.sourceTextExcerpt, null)
+            runDocumentAnalysis(docId, doc.title, textToAnalyze, storedPdfBytes)
         }
+    }
+
+    suspend fun resolveOpenableSourceDocument(docId: String): Pair<Uri, String> {
+        val doc = dao.getDocumentBreakdown(docId) ?: error("Document not found")
+        val stored = doc.sourceFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
+        if (stored != null && stored.exists() && stored.length() > 0L) {
+            val mime = doc.sourceMimeType.ifBlank { resolveMimeFromName(stored.name) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", stored)
+            return uri to mime
+        }
+        if (doc.sourceTextExcerpt.isNotBlank()) {
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val safeName = DocumentReader.sanitizeFileName(
+                doc.sourceFileName.ifBlank { "${doc.title}.txt" }.let {
+                    if (it.endsWith(".txt", ignoreCase = true) || it.endsWith(".md", ignoreCase = true)) it else "$it.txt"
+                }
+            )
+            val fallbackFile = File(exportsDir, safeName)
+            fallbackFile.writeText(doc.sourceTextExcerpt, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", fallbackFile)
+            return uri to "text/plain"
+        }
+        error("File asli belum tersimpan untuk dokumen versi lama ini. Unggah ulang file untuk membukanya langsung.")
+    }
+
+    private fun resolveMimeFromName(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
+        "pdf" -> "application/pdf"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "md", "markdown" -> "text/markdown"
+        else -> "text/plain"
     }
 
     private suspend fun runDocumentAnalysis(
@@ -411,11 +474,13 @@ class MeetingRepository(
     }
 
     suspend fun deleteDocumentBreakdown(docId: String) {
+        documentReader.deleteSourceCopy(docId)
         dao.deleteDocumentBreakdown(docId)
     }
 
     suspend fun deleteDocumentBreakdowns(docIds: Collection<String>) {
         docIds.forEach { id ->
+            documentReader.deleteSourceCopy(id)
             dao.deleteDocumentBreakdown(id)
         }
     }
@@ -428,7 +493,7 @@ class MeetingRepository(
         EditorialExporter.writeMindMapPdfToUri(context, uri, doc)
     }
 
-    suspend fun createShareableMindMapPdfUri(docId: String): Uri {
+    suspend fun createShareableMindMapPdfUri(docId: String): ExportedPdfResult {
         val doc = dao.getDocumentBreakdown(docId) ?: error("Document not found")
         return EditorialExporter.createShareableMindMapPdfUri(context, doc)
     }
@@ -443,7 +508,7 @@ class MeetingRepository(
         EditorialExporter.writeEditorialPdfToUri(context, uri, details)
     }
 
-    suspend fun createShareableMomPdfUri(meetingId: String): Uri {
+    suspend fun createShareableMomPdfUri(meetingId: String): ExportedPdfResult {
         val details = dao.getMeetingDetails(meetingId) ?: error("Meeting not found")
         return EditorialExporter.createShareableMomPdfUri(context, details)
     }
@@ -771,7 +836,7 @@ class MeetingRepository(
         isSilent: Boolean = false
     ): AudioChunkEntity {
         val settings = settingsStore.getCurrentSettings()
-        val shouldSkip = isSilent && settings.skipSilentChunks
+        val shouldSkip = isSilent && (settings.skipSilentChunks || durationMillis < MIN_SPEECH_CHUNK_MS)
         val chunk = AudioChunkEntity(
             id = UUID.randomUUID().toString(),
             meetingId = meetingId,
@@ -794,19 +859,15 @@ class MeetingRepository(
         val now = System.currentTimeMillis()
         dao.updateMeetingDuration(meetingId, finalDurationMillis, now)
         val chunks = dao.getChunksForMeeting(meetingId)
-        if (chunks.isEmpty()) {
+        val durLabel = formatTimestamp(finalDurationMillis)
+        if (chunks.isEmpty() || chunks.all { it.status == ChunkStatus.SKIPPED_SILENT }) {
             dao.updateMeetingStatus(
                 meetingId = meetingId,
                 status = MeetingStatus.ATTENTION_NEEDED,
-                lastError = "No audio segment was captured.",
+                lastError = "Rekaman terlalu singkat atau tidak terdengar percakapan ($durLabel). Ringkasan tidak dibuat agar AI tidak mengarang isi rapat.",
                 updatedAt = now
             )
             return
-        }
-        // If every single chunk was marked silent, fall back to processing the last one so the user gets output.
-        if (chunks.all { it.status == ChunkStatus.SKIPPED_SILENT }) {
-            val last = chunks.last()
-            dao.updateChunk(last.copy(status = ChunkStatus.QUEUED, updatedAtMillis = now))
         }
         dao.updateMeetingStatus(
             meetingId = meetingId,
@@ -1283,10 +1344,20 @@ class MeetingRepository(
                 )
             }
             recordTokenUsage(meeting.id, modelId, TokenOperation.CHUNK, callResult.usage)
-            val extracted = callResult.value
-            val preview = extracted.summaryNotes
-                .ifBlank { extracted.transcript }
-                .take(220)
+            val rawExtracted = callResult.value
+            val meaningful = isMeaningfulChunkExtract(rawExtracted)
+            val extracted = if (meaningful) {
+                rawExtracted
+            } else {
+                ChunkExtractionPayload(hasSpeech = false)
+            }
+            val preview = if (meaningful) {
+                extracted.summaryNotes
+                    .ifBlank { extracted.transcript }
+                    .take(220)
+            } else {
+                "Tidak ada percakapan terdeteksi pada segmen ini."
+            }
             dao.updateChunk(
                 chunk.copy(
                     status = ChunkStatus.DONE,
@@ -1330,15 +1401,18 @@ class MeetingRepository(
             chunk.sequenceIndex to payload
         }
 
-        if (extracts.isEmpty()) {
-            val errMsg = "No extracted segment notes available to summarize."
+        val meaningfulExtracts = extracts.filter { isMeaningfulChunkExtract(it.second) }
+
+        if (meaningfulExtracts.isEmpty()) {
+            val durLabel = formatTimestamp(meeting.durationMillis)
+            val errMsg = "Tidak ada percakapan yang terdeteksi pada rekaman ini ($durLabel). Ringkasan tidak dibuat agar AI tidak mengarang isi rapat."
             dao.updateMeetingStatus(
                 meetingId = meeting.id,
                 status = MeetingStatus.ATTENTION_NEEDED,
                 lastError = errMsg,
                 updatedAt = System.currentTimeMillis()
             )
-            processingCenter.finishTaskFailure("meeting_${meeting.id}", "Ringkasan rapat gagal", "${meeting.title} · $errMsg")
+            processingCenter.finishTaskFailure("meeting_${meeting.id}", "Tidak ada suara terdeteksi", "${meeting.title} · $errMsg")
             return false
         }
 
@@ -1347,7 +1421,7 @@ class MeetingRepository(
         val prompt = GeminiPrompts.buildFinalMergePrompt(
             meetingTitle = meeting.title,
             template = meeting.template,
-            chunkExtracts = extracts,
+            chunkExtracts = meaningfulExtracts,
             bookmarks = bookmarks,
             summaryLanguage = settings.summaryLanguage,
             appLanguage = settings.appLanguage,
@@ -1515,6 +1589,53 @@ class MeetingRepository(
 
     companion object {
         private const val CHUNK_SYNC_WORK_NAME = "meetary_chunk_sync"
+        private const val MIN_SPEECH_CHUNK_MS = 2_500L
+
+        private val BRACKETED_NOISE_TAG = Regex("""(\[[^\]]{1,40}\]|\([^)]{1,40}\))""")
+        private val NO_SPEECH_PHRASES = listOf(
+            "tidak ada suara",
+            "tidak ada percakapan",
+            "tidak terdengar suara",
+            "tidak terdengar percakapan",
+            "audio hening",
+            "audio kosong",
+            "rekaman kosong",
+            "hening",
+            "no speech",
+            "no audible speech",
+            "no spoken content",
+            "silent audio",
+            "audio is silent",
+            "silence only",
+            "background noise only",
+            "unintelligible"
+        )
+
+        internal fun isMeaningfulChunkExtract(payload: ChunkExtractionPayload): Boolean {
+            if (!payload.hasSpeech) return false
+            val cleanedTranscript = BRACKETED_NOISE_TAG.replace(payload.transcript, " ")
+                .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            val cleanedNotes = BRACKETED_NOISE_TAG.replace(payload.summaryNotes, " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+
+            val transcriptLower = cleanedTranscript.lowercase()
+            val notesLower = cleanedNotes.lowercase()
+            val transcriptLooksLikeNoSpeech = cleanedTranscript.isBlank() ||
+                NO_SPEECH_PHRASES.any { transcriptLower == it || (cleanedTranscript.length < 70 && transcriptLower.contains(it)) }
+            val notesLooksLikeNoSpeech = cleanedNotes.isBlank() ||
+                NO_SPEECH_PHRASES.any { notesLower.contains(it) }
+
+            if (transcriptLooksLikeNoSpeech && notesLooksLikeNoSpeech) return false
+
+            val transcriptWords = cleanedTranscript.split(" ").filter { it.length >= 2 }
+            if (transcriptWords.size >= 3 && !transcriptLooksLikeNoSpeech) return true
+
+            val noteWords = cleanedNotes.split(" ").filter { it.length >= 2 }
+            return !notesLooksLikeNoSpeech && noteWords.size >= 5 && !transcriptLooksLikeNoSpeech
+        }
 
         internal fun normalizeModelId(modelId: String): String =
             modelId.trim().removePrefix("models/").ifEmpty { GeminiModelCatalog.DEFAULT_MODEL_ID }

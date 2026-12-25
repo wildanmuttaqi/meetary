@@ -8,12 +8,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +72,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,8 +93,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.MeetingListItem
 import com.atol.meetary.data.local.MeetingStatus
+import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.ProjectListItem
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.ui.components.AudioImportTemplateBottomSheet
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
@@ -134,11 +143,35 @@ fun HomeScreen(
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showCreateProjectDialog by remember { mutableStateOf(false) }
     var showPasteDocDialog by remember { mutableStateOf(false) }
+    var showImportTemplateSheet by remember { mutableStateOf(false) }
+    var pendingImportTemplate by remember { mutableStateOf(MeetingTemplate.GENERAL) }
+    var showCompactMeetingSearch by remember { mutableStateOf(false) }
+    var showCompactDocSearch by remember { mutableStateOf(false) }
     var projectNameDraft by remember { mutableStateOf("") }
     var projectDescDraft by remember { mutableStateOf("") }
     var pasteTitleDraft by remember { mutableStateOf("") }
     var pasteBodyDraft by remember { mutableStateOf("") }
     var askedNotifOnce by rememberSaveable { mutableStateOf(false) }
+
+    val meetingsListState = rememberLazyListState()
+    val docsListState = rememberLazyListState()
+    val projectsListState = rememberLazyListState()
+
+    val isMeetingsScrolled by remember {
+        derivedStateOf {
+            meetingsListState.firstVisibleItemIndex > 0 || meetingsListState.firstVisibleItemScrollOffset > 110
+        }
+    }
+    val isDocsScrolled by remember {
+        derivedStateOf {
+            docsListState.firstVisibleItemIndex > 0 || docsListState.firstVisibleItemScrollOffset > 96
+        }
+    }
+    val isProjectsScrolled by remember {
+        derivedStateOf {
+            projectsListState.firstVisibleItemIndex > 0 || projectsListState.firstVisibleItemScrollOffset > 72
+        }
+    }
 
     val inSelectionMode = selectedIds.isNotEmpty()
 
@@ -154,9 +187,14 @@ fun HomeScreen(
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
     }
 
+    fun openAudioImportFlow() {
+        pendingImportTemplate = state.defaultTemplate
+        showImportTemplateSheet = true
+    }
+
     val currentTabAllIds = when (activeTab) {
         0 -> state.filteredMeetings.map { it.meeting.id }
-        1 -> state.documents.map { it.id }
+        1 -> state.filteredDocuments.map { it.id }
         else -> state.projects.map { it.project.id }
     }
     val allSelectedInTab = currentTabAllIds.isNotEmpty() && currentTabAllIds.all { it in selectedIds }
@@ -181,7 +219,7 @@ fun HomeScreen(
     ) { uri ->
         if (uri != null) {
             ensureNotificationPermissionIfNeeded()
-            viewModel.importAudioFile(uri)
+            viewModel.importAudioFile(uri, pendingImportTemplate)
         }
     }
 
@@ -302,6 +340,18 @@ fun HomeScreen(
         )
     }
 
+    if (showImportTemplateSheet) {
+        AudioImportTemplateBottomSheet(
+            selectedTemplate = pendingImportTemplate,
+            onSelectTemplate = { pendingImportTemplate = it },
+            onDismiss = { showImportTemplateSheet = false },
+            onConfirmChooseFile = {
+                showImportTemplateSheet = false
+                audioPicker.launch(arrayOf("audio/*", "video/*"))
+            }
+        )
+    }
+
     if (showPasteDocDialog) {
         PasteDocumentDialog(
             title = pasteTitleDraft,
@@ -408,181 +458,215 @@ fun HomeScreen(
             ) { tab ->
                 when (tab) {
                     0 -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (state.recordingState.isActive) {
-                                item(key = "active_recording_banner") {
-                                    ActiveRecordingBanner(
-                                        title = state.recordingState.meetingTitle,
-                                        elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
-                                        chunkIndex = state.recordingState.currentChunkIndex,
-                                        onOpen = onStartRecording
+                        val reducedMotion = MeetaryThemeTokens.reducedMotion
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            AnimatedVisibility(
+                                visible = isMeetingsScrolled && !inSelectionMode && !state.isLoading,
+                                enter = expandVertically(
+                                    animationSpec = if (reducedMotion) tween(0) else spring(
+                                        dampingRatio = 0.84f,
+                                        stiffness = Spring.StiffnessMediumLow
                                     )
-                                }
-                            } else if (!state.isLoading) {
-                                item(key = "studio_hero_card") {
-                                    StudioCaptureHeroCard(
-                                        meetingCount = state.meetings.size,
-                                        openTasksCount = state.openTasksCount,
-                                        isImporting = state.isImportingAudio,
-                                        onStartRecording = onStartRecording,
-                                        onImportAudio = { audioPicker.launch(arrayOf("audio/*", "video/*")) }
-                                    )
-                                }
-                            }
-
-                            if (state.isImportingAudio) {
-                                item(key = "importing_audio") {
-                                    EditorialLoadingState(message = strings.importingAudioLabel)
-                                }
-                            }
-
-                            if (!state.hasApiKey && !state.isLoading) {
-                                item(key = "missing_key_banner") {
-                                    EditorialAlertBanner(
-                                        title = strings.apiKeyMissingTitle,
-                                        body = strings.apiKeyMissingBody,
-                                        isError = false,
-                                        actionLabel = strings.configureApiKeyCta,
-                                        onAction = onOpenSettings
-                                    )
-                                }
-                            }
-
-                            if (state.meetings.isNotEmpty()) {
-                                item(key = "search_bar") {
-                                    OutlinedTextField(
-                                        value = state.searchQuery,
-                                        onValueChange = viewModel::onSearchQueryChanged,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        placeholder = {
-                                            Text(
-                                                text = strings.searchPlaceholder,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = colors.inkMuted
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = LucideIcons.Search,
-                                                contentDescription = null,
-                                                tint = colors.inkMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            if (state.searchQuery.isNotEmpty()) {
-                                                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = strings.clearSearch,
-                                                        tint = colors.inkMuted
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = colors.sheet,
-                                            unfocusedContainerColor = colors.sheet,
-                                            focusedBorderColor = colors.slateInk,
-                                            unfocusedBorderColor = colors.rule,
-                                            focusedTextColor = colors.ink,
-                                            unfocusedTextColor = colors.ink
-                                        )
-                                    )
-                                }
-                            }
-
-                            if (state.projectTags.isNotEmpty()) {
-                                item(key = "project_tags_row") {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        item(key = "tag_all") {
-                                            FilterChip(
-                                                selected = state.selectedTag.isEmpty(),
-                                                onClick = { viewModel.onSelectProjectTag("") },
-                                                label = { Text(text = strings.allProjectsChip) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = colors.sheet,
-                                                    labelColor = colors.ink,
-                                                    selectedContainerColor = colors.slateInk,
-                                                    selectedLabelColor = colors.onSlateInk
-                                                )
-                                            )
+                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
+                                    fadeOut(tween(if (reducedMotion) 0 else 120))
+                            ) {
+                                CompactMeetingsStickyBar(
+                                    recordingState = state.recordingState,
+                                    isImporting = state.isImportingAudio,
+                                    searchQuery = state.searchQuery,
+                                    searchExpanded = showCompactMeetingSearch || state.searchQuery.isNotEmpty(),
+                                    onToggleSearch = {
+                                        if (showCompactMeetingSearch && state.searchQuery.isNotEmpty()) {
+                                            viewModel.onSearchQueryChanged("")
                                         }
-                                        items(state.projectTags, key = { "tag_$it" }) { tag ->
-                                            FilterChip(
-                                                selected = state.selectedTag.equals(tag, ignoreCase = true),
-                                                onClick = { viewModel.onSelectProjectTag(tag) },
-                                                label = { Text(text = tag) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = colors.sheet,
-                                                    labelColor = colors.ink,
-                                                    selectedContainerColor = colors.slateInk,
-                                                    selectedLabelColor = colors.onSlateInk
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
+                                        showCompactMeetingSearch = !showCompactMeetingSearch
+                                    },
+                                    onSearchQueryChanged = viewModel::onSearchQueryChanged,
+                                    onStartRecording = onStartRecording,
+                                    onImportAudio = ::openAudioImportFlow
+                                )
                             }
 
-                            when {
-                                state.isLoading -> {
-                                    item(key = "loading") {
-                                        EditorialLoadingState(message = strings.loadingArchive)
+                            LazyColumn(
+                                state = meetingsListState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = 28.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (state.recordingState.isActive) {
+                                    item(key = "active_recording_banner") {
+                                        ActiveRecordingBanner(
+                                            title = state.recordingState.meetingTitle,
+                                            elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
+                                            chunkIndex = state.recordingState.currentChunkIndex,
+                                            onOpen = onStartRecording
+                                        )
                                     }
-                                }
-
-                                state.meetings.isEmpty() -> {
-                                    item(key = "empty_meetings") {
-                                        EditorialEmptyState(
-                                            title = strings.emptyMeetingsTitle,
-                                            body = strings.emptyMeetingsBody,
-                                            icon = LucideIcons.AudioLines
+                                } else if (!state.isLoading) {
+                                    item(key = "studio_hero_card") {
+                                        StudioCaptureHeroCard(
+                                            meetingCount = state.meetings.size,
+                                            openTasksCount = state.openTasksCount,
+                                            isImporting = state.isImportingAudio,
+                                            onStartRecording = onStartRecording,
+                                            onImportAudio = ::openAudioImportFlow
                                         )
                                     }
                                 }
 
-                                state.filteredMeetings.isEmpty() -> {
-                                    item(key = "empty_search") {
-                                        EditorialEmptyState(
-                                            title = strings.emptySearchTitle,
-                                            body = strings.emptySearchBody,
-                                            actionLabel = strings.clearSearch,
-                                            onAction = viewModel::clearFilters,
-                                            icon = LucideIcons.Search
+                                if (state.isImportingAudio) {
+                                    item(key = "importing_audio") {
+                                        EditorialLoadingState(message = strings.importingAudioLabel)
+                                    }
+                                }
+
+                                if (!state.hasApiKey && !state.isLoading) {
+                                    item(key = "missing_key_banner") {
+                                        EditorialAlertBanner(
+                                            title = strings.apiKeyMissingTitle,
+                                            body = strings.apiKeyMissingBody,
+                                            isError = false,
+                                            actionLabel = strings.configureApiKeyCta,
+                                            onAction = onOpenSettings
                                         )
                                     }
                                 }
 
-                                else -> {
-                                    items(state.filteredMeetings, key = { it.meeting.id }) { item ->
-                                        val isSelected = item.meeting.id in selectedIds
-                                        MeetingArchiveRow(
-                                            item = item,
-                                            selectionMode = inSelectionMode,
-                                            selected = isSelected,
-                                            onClick = {
-                                                if (inSelectionMode) {
-                                                    toggleSelection(item.meeting.id)
-                                                } else {
-                                                    onOpenMeeting(item.meeting.id)
+                                if (state.meetings.isNotEmpty()) {
+                                    item(key = "search_bar") {
+                                        OutlinedTextField(
+                                            value = state.searchQuery,
+                                            onValueChange = viewModel::onSearchQueryChanged,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            placeholder = {
+                                                Text(
+                                                    text = strings.searchPlaceholder,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = colors.inkMuted
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = LucideIcons.Search,
+                                                    contentDescription = null,
+                                                    tint = colors.inkMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (state.searchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.clearSearch,
+                                                            tint = colors.inkMuted
+                                                        )
+                                                    }
                                                 }
                                             },
-                                            onLongClick = { toggleSelection(item.meeting.id) }
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = colors.sheet,
+                                                unfocusedContainerColor = colors.sheet,
+                                                focusedBorderColor = colors.slateInk,
+                                                unfocusedBorderColor = colors.rule,
+                                                focusedTextColor = colors.ink,
+                                                unfocusedTextColor = colors.ink
+                                            )
                                         )
+                                    }
+                                }
+
+                                if (state.projectTags.isNotEmpty()) {
+                                    item(key = "project_tags_row") {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            item(key = "tag_all") {
+                                                FilterChip(
+                                                    selected = state.selectedTag.isEmpty(),
+                                                    onClick = { viewModel.onSelectProjectTag("") },
+                                                    label = { Text(text = strings.allProjectsChip) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        containerColor = colors.sheet,
+                                                        labelColor = colors.ink,
+                                                        selectedContainerColor = colors.slateInk,
+                                                        selectedLabelColor = colors.onSlateInk
+                                                    )
+                                                )
+                                            }
+                                            items(state.projectTags, key = { "tag_$it" }) { tag ->
+                                                FilterChip(
+                                                    selected = state.selectedTag.equals(tag, ignoreCase = true),
+                                                    onClick = { viewModel.onSelectProjectTag(tag) },
+                                                    label = { Text(text = tag) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        containerColor = colors.sheet,
+                                                        labelColor = colors.ink,
+                                                        selectedContainerColor = colors.slateInk,
+                                                        selectedLabelColor = colors.onSlateInk
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                when {
+                                    state.isLoading -> {
+                                        item(key = "loading") {
+                                            EditorialLoadingState(message = strings.loadingArchive)
+                                        }
+                                    }
+
+                                    state.meetings.isEmpty() -> {
+                                        item(key = "empty_meetings") {
+                                            EditorialEmptyState(
+                                                title = strings.emptyMeetingsTitle,
+                                                body = strings.emptyMeetingsBody,
+                                                icon = LucideIcons.AudioLines
+                                            )
+                                        }
+                                    }
+
+                                    state.filteredMeetings.isEmpty() -> {
+                                        item(key = "empty_search") {
+                                            EditorialEmptyState(
+                                                title = strings.emptySearchTitle,
+                                                body = strings.emptySearchBody,
+                                                actionLabel = strings.clearSearch,
+                                                onAction = viewModel::clearFilters,
+                                                icon = LucideIcons.Search
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        items(state.filteredMeetings, key = { it.meeting.id }) { item ->
+                                            val isSelected = item.meeting.id in selectedIds
+                                            MeetingArchiveRow(
+                                                item = item,
+                                                selectionMode = inSelectionMode,
+                                                selected = isSelected,
+                                                onClick = {
+                                                    if (inSelectionMode) {
+                                                        toggleSelection(item.meeting.id)
+                                                    } else {
+                                                        onOpenMeeting(item.meeting.id)
+                                                    }
+                                                },
+                                                onLongClick = { toggleSelection(item.meeting.id) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -590,156 +674,274 @@ fun HomeScreen(
                     }
 
                     1 -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (!state.hasApiKey && !state.isLoading) {
-                                item(key = "doc_missing_key") {
-                                    EditorialAlertBanner(
-                                        title = strings.apiKeyMissingTitle,
-                                        body = strings.apiKeyMissingBody,
-                                        isError = false,
-                                        actionLabel = strings.configureApiKeyCta,
-                                        onAction = onOpenSettings
+                        val reducedMotion = MeetaryThemeTokens.reducedMotion
+                        val launchDocumentPicker = {
+                            documentPicker.launch(
+                                arrayOf(
+                                    "application/pdf",
+                                    "text/plain",
+                                    "text/markdown",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                )
+                            )
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            AnimatedVisibility(
+                                visible = isDocsScrolled && !inSelectionMode && !state.isLoading,
+                                enter = expandVertically(
+                                    animationSpec = if (reducedMotion) tween(0) else spring(
+                                        dampingRatio = 0.84f,
+                                        stiffness = Spring.StiffnessMediumLow
                                     )
-                                }
+                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
+                                    fadeOut(tween(if (reducedMotion) 0 else 120))
+                            ) {
+                                CompactDocumentsStickyBar(
+                                    isAnalyzing = state.isAnalyzingDocument,
+                                    searchQuery = state.documentSearchQuery,
+                                    searchExpanded = showCompactDocSearch || state.documentSearchQuery.isNotEmpty(),
+                                    onToggleSearch = {
+                                        if (showCompactDocSearch && state.documentSearchQuery.isNotEmpty()) {
+                                            viewModel.onDocumentSearchQueryChanged("")
+                                        }
+                                        showCompactDocSearch = !showCompactDocSearch
+                                    },
+                                    onSearchQueryChanged = viewModel::onDocumentSearchQueryChanged,
+                                    onUploadDocument = launchDocumentPicker,
+                                    onPasteText = { showPasteDocDialog = true }
+                                )
                             }
 
-                            item(key = "doc_actions_bar") {
-                                ModernSurfaceCard(
-                                    cornerRadius = 20.dp,
-                                    contentPadding = PaddingValues(18.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        ModernIconBadge(
-                                            icon = LucideIcons.Network,
-                                            tint = colors.slateInk,
-                                            containerColor = colors.slateSoft,
-                                            size = 44.dp,
-                                            iconSize = 20.dp,
-                                            cornerRadius = 12.dp
+                            LazyColumn(
+                                state = docsListState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = 28.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (!state.hasApiKey && !state.isLoading) {
+                                    item(key = "doc_missing_key") {
+                                        EditorialAlertBanner(
+                                            title = strings.apiKeyMissingTitle,
+                                            body = strings.apiKeyMissingBody,
+                                            isError = false,
+                                            actionLabel = strings.configureApiKeyCta,
+                                            onAction = onOpenSettings
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = strings.navDocuments,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = colors.ink
+                                    }
+                                }
+
+                                item(key = "doc_actions_bar") {
+                                    ModernSurfaceCard(
+                                        cornerRadius = 20.dp,
+                                        contentPadding = PaddingValues(18.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            ModernIconBadge(
+                                                icon = LucideIcons.Network,
+                                                tint = colors.slateInk,
+                                                containerColor = colors.slateSoft,
+                                                size = 44.dp,
+                                                iconSize = 20.dp,
+                                                cornerRadius = 12.dp
                                             )
-                                            Text(
-                                                text = strings.projectDocumentsCount(state.documents.size),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.inkMuted
-                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = strings.navDocuments,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = colors.ink
+                                                )
+                                                Text(
+                                                    text = strings.projectDocumentsCount(state.documents.size),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.inkMuted
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Button(
+                                                onClick = launchDocumentPicker,
+                                                enabled = !state.isAnalyzingDocument,
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(vertical = 12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = colors.terracotta,
+                                                    contentColor = colors.onTerracotta
+                                                )
+                                            ) {
+                                                Icon(
+                                                    imageVector = LucideIcons.Upload,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showPasteDocDialog = true },
+                                                enabled = !state.isAnalyzingDocument,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                                border = BorderStroke(1.dp, colors.rule)
+                                            ) {
+                                                Icon(
+                                                    imageVector = LucideIcons.FileText,
+                                                    contentDescription = null,
+                                                    tint = colors.ink,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                            }
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                documentPicker.launch(
-                                                    arrayOf(
-                                                        "application/pdf",
-                                                        "text/plain",
-                                                        "text/markdown",
-                                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                                    )
+                                }
+
+                                if (state.documents.isNotEmpty()) {
+                                    item(key = "doc_search_bar") {
+                                        OutlinedTextField(
+                                            value = state.documentSearchQuery,
+                                            onValueChange = viewModel::onDocumentSearchQueryChanged,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            placeholder = {
+                                                Text(
+                                                    text = strings.searchDocumentsPlaceholder,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = colors.inkMuted
                                                 )
                                             },
-                                            enabled = !state.isAnalyzingDocument,
-                                            modifier = Modifier.weight(1f),
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = LucideIcons.Search,
+                                                    contentDescription = null,
+                                                    tint = colors.inkMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (state.documentSearchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { viewModel.onDocumentSearchQueryChanged("") }) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.clearSearch,
+                                                            tint = colors.inkMuted
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            singleLine = true,
                                             shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(vertical = 12.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.terracotta,
-                                                contentColor = colors.onTerracotta
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = colors.sheet,
+                                                unfocusedContainerColor = colors.sheet,
+                                                focusedBorderColor = colors.slateInk,
+                                                unfocusedBorderColor = colors.rule,
+                                                focusedTextColor = colors.ink,
+                                                unfocusedTextColor = colors.ink
                                             )
-                                        ) {
-                                            Icon(
-                                                imageVector = LucideIcons.Upload,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(7.dp))
-                                            Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showPasteDocDialog = true },
-                                            enabled = !state.isAnalyzingDocument,
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                            border = BorderStroke(1.dp, colors.rule)
-                                        ) {
-                                            Icon(
-                                                imageVector = LucideIcons.FileText,
-                                                contentDescription = null,
-                                                tint = colors.ink,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(7.dp))
-                                            Text(text = strings.pasteTextShortCta, color = colors.ink)
-                                        }
+                                        )
                                     }
                                 }
-                            }
 
-                            if (state.isAnalyzingDocument) {
-                                item(key = "doc_loading") {
-                                    EditorialLoadingState(message = strings.analyzingDocumentLabel)
+                                if (state.isAnalyzingDocument) {
+                                    item(key = "doc_loading") {
+                                        EditorialLoadingState(message = strings.analyzingDocumentLabel)
+                                    }
                                 }
-                            }
 
-                            if (state.documents.isEmpty() && !state.isLoading) {
-                                item(key = "docs_empty") {
-                                    EditorialEmptyState(
-                                        title = strings.emptyDocumentsTitle,
-                                        body = strings.emptyDocumentsBody,
-                                        icon = LucideIcons.Network
-                                    )
-                                }
-                            } else {
-                                items(state.documents, key = { it.id }) { doc ->
-                                    val isSelected = doc.id in selectedIds
-                                    DocumentBreakdownRow(
-                                        doc = doc,
-                                        projectName = doc.projectId?.let { projectNamesById[it] },
-                                        selectionMode = inSelectionMode,
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (inSelectionMode) {
-                                                toggleSelection(doc.id)
-                                            } else {
-                                                onOpenDocument(doc.id)
-                                            }
-                                        },
-                                        onLongClick = { toggleSelection(doc.id) }
-                                    )
+                                when {
+                                    state.documents.isEmpty() && !state.isLoading -> {
+                                        item(key = "docs_empty") {
+                                            EditorialEmptyState(
+                                                title = strings.emptyDocumentsTitle,
+                                                body = strings.emptyDocumentsBody,
+                                                icon = LucideIcons.Network
+                                            )
+                                        }
+                                    }
+
+                                    state.filteredDocuments.isEmpty() -> {
+                                        item(key = "docs_empty_search") {
+                                            EditorialEmptyState(
+                                                title = strings.emptySearchTitle,
+                                                body = strings.emptySearchBody,
+                                                actionLabel = strings.clearSearch,
+                                                onAction = { viewModel.onDocumentSearchQueryChanged("") },
+                                                icon = LucideIcons.Search
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        items(state.filteredDocuments, key = { it.id }) { doc ->
+                                            val isSelected = doc.id in selectedIds
+                                            DocumentBreakdownRow(
+                                                doc = doc,
+                                                projectName = doc.projectId?.let { projectNamesById[it] },
+                                                selectionMode = inSelectionMode,
+                                                selected = isSelected,
+                                                onClick = {
+                                                    if (inSelectionMode) {
+                                                        toggleSelection(doc.id)
+                                                    } else {
+                                                        onOpenDocument(doc.id)
+                                                    }
+                                                },
+                                                onLongClick = { toggleSelection(doc.id) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
                     2 -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 28.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                        val reducedMotion = MeetaryThemeTokens.reducedMotion
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            AnimatedVisibility(
+                                visible = isProjectsScrolled && !inSelectionMode && !state.isLoading,
+                                enter = expandVertically(
+                                    animationSpec = if (reducedMotion) tween(0) else spring(
+                                        dampingRatio = 0.84f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
+                                    fadeOut(tween(if (reducedMotion) 0 else 120))
+                            ) {
+                                CompactProjectsStickyBar(
+                                    projectCount = state.projects.size,
+                                    onCreateProject = { showCreateProjectDialog = true }
+                                )
+                            }
+
+                            LazyColumn(
+                                state = projectsListState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 8.dp,
+                                    bottom = 28.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                             item(key = "projects_header_card") {
                                 ModernSurfaceCard(
                                     cornerRadius = 20.dp,
@@ -821,13 +1023,420 @@ fun HomeScreen(
                                                 onOpenProject(proj.project.id)
                                             }
                                         },
-                                        onLongClick = { toggleSelection(proj.project.id) }
-                                    )
+                                            onLongClick = { toggleSelection(proj.project.id) }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactMeetingsStickyBar(
+    recordingState: com.atol.meetary.recording.RecordingSessionState,
+    isImporting: Boolean,
+    searchQuery: String,
+    searchExpanded: Boolean,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onStartRecording: () -> Unit,
+    onImportAudio: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        color = colors.sheet,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.rule),
+        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (recordingState.isActive) {
+                    Button(
+                        onClick = onStartRecording,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.terracotta,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${MeetingRepository.formatTimestamp(recordingState.elapsedMillis)} · ${strings.openActiveSession}",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onStartRecording,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.terracotta,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.compactRecordShortCta,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                    Surface(
+                        onClick = onImportAudio,
+                        enabled = !isImporting,
+                        modifier = Modifier.height(38.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.sheetTinted,
+                        border = BorderStroke(1.dp, colors.rule)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.FileAudio,
+                                contentDescription = strings.importAudioCta,
+                                tint = colors.ink,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.importShortCta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.ink
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onToggleSearch,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (searchExpanded || searchQuery.isNotEmpty()) colors.accentSoft else colors.sheetTinted,
+                    border = BorderStroke(
+                        1.dp,
+                        if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta.copy(alpha = 0.4f) else colors.rule
+                    )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (searchExpanded && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
+                            contentDescription = strings.searchPlaceholder,
+                            tint = if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta else colors.ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = searchExpanded,
+                enter = expandVertically(tween(if (reducedMotion) 0 else 160)) + fadeIn(tween(if (reducedMotion) 0 else 150)),
+                exit = shrinkVertically(tween(if (reducedMotion) 0 else 130)) + fadeOut(tween(if (reducedMotion) 0 else 100))
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChanged,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    placeholder = {
+                        Text(
+                            text = strings.searchPlaceholder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = LucideIcons.Search,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChanged("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings.clearSearch,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.paper,
+                        unfocusedContainerColor = colors.paper,
+                        focusedBorderColor = colors.slateInk,
+                        unfocusedBorderColor = colors.rule,
+                        focusedTextColor = colors.ink,
+                        unfocusedTextColor = colors.ink
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactDocumentsStickyBar(
+    isAnalyzing: Boolean,
+    searchQuery: String,
+    searchExpanded: Boolean,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onUploadDocument: () -> Unit,
+    onPasteText: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        color = colors.sheet,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.rule),
+        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onUploadDocument,
+                    enabled = !isAnalyzing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.Upload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.compactUploadShortCta,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
+                Surface(
+                    onClick = onPasteText,
+                    enabled = !isAnalyzing,
+                    modifier = Modifier.height(38.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.sheetTinted,
+                    border = BorderStroke(1.dp, colors.rule)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.FileText,
+                            contentDescription = strings.pasteTextShortCta,
+                            tint = colors.ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.pasteTextShortCta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.ink
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onToggleSearch,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (searchExpanded || searchQuery.isNotEmpty()) colors.accentSoft else colors.sheetTinted,
+                    border = BorderStroke(
+                        1.dp,
+                        if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta.copy(alpha = 0.4f) else colors.rule
+                    )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (searchExpanded && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
+                            contentDescription = strings.searchDocumentsPlaceholder,
+                            tint = if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta else colors.ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = searchExpanded,
+                enter = expandVertically(tween(if (reducedMotion) 0 else 160)) + fadeIn(tween(if (reducedMotion) 0 else 150)),
+                exit = shrinkVertically(tween(if (reducedMotion) 0 else 130)) + fadeOut(tween(if (reducedMotion) 0 else 100))
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChanged,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    placeholder = {
+                        Text(
+                            text = strings.searchDocumentsPlaceholder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = LucideIcons.Search,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChanged("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings.clearSearch,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.paper,
+                        unfocusedContainerColor = colors.paper,
+                        focusedBorderColor = colors.slateInk,
+                        unfocusedBorderColor = colors.rule,
+                        focusedTextColor = colors.ink,
+                        unfocusedTextColor = colors.ink
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactProjectsStickyBar(
+    projectCount: Int,
+    onCreateProject: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        color = colors.sheet,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.rule),
+        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = LucideIcons.Folder,
+                    contentDescription = null,
+                    tint = colors.slateInk,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${strings.navProjects} ($projectCount)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.ink
+                )
+            }
+            Button(
+                onClick = onCreateProject,
+                modifier = Modifier.height(36.dp),
+                shape = RoundedCornerShape(11.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.terracotta,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Plus,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

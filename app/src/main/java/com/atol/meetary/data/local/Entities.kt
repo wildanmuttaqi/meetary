@@ -143,6 +143,7 @@ data class DocumentBreakdownEntity(
     val title: String,
     val sourceFileName: String = "",
     val sourceMimeType: String = "text/plain",
+    val sourceFilePath: String = "",
     val sourceTextExcerpt: String = "",
     val documentSummary: String = "",
     val processSteps: List<String> = emptyList(),

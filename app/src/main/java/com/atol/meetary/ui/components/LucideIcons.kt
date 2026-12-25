@@ -556,6 +556,23 @@ object LucideIcons {
         }
     }
 
+    // external-link (Open source file)
+    val ExternalLink: ImageVector by lazy {
+        lucide("ExternalLink") {
+            strokePath {
+                moveTo(15f, 3f); horizontalLineTo(21f); verticalLineTo(9f)
+                moveTo(10f, 14f); lineTo(21f, 3f)
+                moveTo(18f, 13f); verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 16f, 21f)
+                horizontalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+                verticalLineTo(8f)
+                arcTo(2f, 2f, 0f, false, true, 5f, 6f)
+                horizontalLineTo(11f)
+            }
+        }
+    }
+
     // x (Close / Cancel selection)
     val X: ImageVector by lazy {
         lucide("X") {

@@ -30,6 +30,7 @@ sealed interface DocumentDetailEvent {
     data object Deleted : DocumentDetailEvent
     data class ShowMessage(val message: String) : DocumentDetailEvent
     data class SharePdfUri(val uri: Uri, val title: String) : DocumentDetailEvent
+    data class OpenSourceFile(val uri: Uri, val mimeType: String) : DocumentDetailEvent
 }
 
 class DocumentBreakdownViewModel(
@@ -114,12 +115,31 @@ class DocumentBreakdownViewModel(
         viewModelScope.launch {
             runCatching {
                 val doc = container.repository.getDocumentBreakdown(docId) ?: error("Document not found")
-                val pdfUri = container.repository.createShareableMindMapPdfUri(docId)
-                pdfUri to doc.title
-            }.onSuccess { (uri, title) ->
-                eventsChannel.send(DocumentDetailEvent.SharePdfUri(uri, title))
+                val exported = container.repository.createShareableMindMapPdfUri(docId)
+                exported to doc.title
+            }.onSuccess { (exported, title) ->
+                if (exported.savedToPublicDownloads) {
+                    eventsChannel.send(
+                        DocumentDetailEvent.ShowMessage("PDF disimpan di Downloads/Meetary/${exported.fileName}")
+                    )
+                }
+                eventsChannel.send(DocumentDetailEvent.SharePdfUri(exported.uri, title))
             }.onFailure { err ->
                 eventsChannel.send(DocumentDetailEvent.ShowMessage(err.localizedMessage ?: "PDF share failed"))
+            }
+        }
+    }
+
+    fun openSourceDocument() {
+        viewModelScope.launch {
+            runCatching {
+                container.repository.resolveOpenableSourceDocument(docId)
+            }.onSuccess { (uri, mimeType) ->
+                eventsChannel.send(DocumentDetailEvent.OpenSourceFile(uri, mimeType))
+            }.onFailure { err ->
+                eventsChannel.send(
+                    DocumentDetailEvent.ShowMessage(err.localizedMessage ?: "Tidak dapat membuka file dokumen")
+                )
             }
         }
     }

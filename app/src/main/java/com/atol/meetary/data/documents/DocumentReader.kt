@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.zip.ZipInputStream
 
 data class LoadedDocumentPayload(
@@ -13,7 +14,8 @@ data class LoadedDocumentPayload(
     val suggestedTitle: String,
     val mimeType: String,
     val textContent: String,
-    val pdfBytes: ByteArray? = null
+    val pdfBytes: ByteArray? = null,
+    val rawBytes: ByteArray = ByteArray(0)
 )
 
 // Reads PDF (raw bytes for Gemini inline_data), DOCX (XML text extraction), or plain text/Markdown.
@@ -44,7 +46,8 @@ class DocumentReader(private val context: Context) {
                 suggestedTitle = suggestedTitle,
                 mimeType = "application/pdf",
                 textContent = "",
-                pdfBytes = rawBytes
+                pdfBytes = rawBytes,
+                rawBytes = rawBytes
             )
             ext == "docx" || mime.contains("wordprocessingml") -> {
                 val extracted = extractDocxPlainText(rawBytes)
@@ -52,8 +55,9 @@ class DocumentReader(private val context: Context) {
                 LoadedDocumentPayload(
                     fileName = fileName,
                     suggestedTitle = suggestedTitle,
-                    mimeType = "text/plain",
-                    textContent = extracted.take(MAX_TEXT_CHARS)
+                    mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    textContent = extracted.take(MAX_TEXT_CHARS),
+                    rawBytes = rawBytes
                 )
             }
             else -> {
@@ -63,9 +67,28 @@ class DocumentReader(private val context: Context) {
                     fileName = fileName,
                     suggestedTitle = suggestedTitle,
                     mimeType = mime,
-                    textContent = text.take(MAX_TEXT_CHARS)
+                    textContent = text.take(MAX_TEXT_CHARS),
+                    rawBytes = rawBytes
                 )
             }
+        }
+    }
+
+    suspend fun saveSourceCopy(
+        docId: String,
+        fileName: String,
+        rawBytes: ByteArray
+    ): File = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "documents/$docId").apply { mkdirs() }
+        val safeName = sanitizeFileName(fileName)
+        val outFile = File(dir, safeName)
+        outFile.writeBytes(rawBytes)
+        outFile
+    }
+
+    fun deleteSourceCopy(docId: String) {
+        runCatching {
+            File(context.filesDir, "documents/$docId").deleteRecursively()
         }
     }
 
@@ -83,6 +106,14 @@ class DocumentReader(private val context: Context) {
     companion object {
         private const val MAX_BYTES = 18 * 1024 * 1024
         private const val MAX_TEXT_CHARS = 120_000
+
+        internal fun sanitizeFileName(raw: String): String {
+            val cleaned = raw.trim()
+                .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                .replace(Regex("""\s+"""), " ")
+                .trim('.')
+            return cleaned.ifBlank { "document.txt" }.take(100)
+        }
 
         internal fun extractDocxPlainText(docxBytes: ByteArray): String {
             ZipInputStream(ByteArrayInputStream(docxBytes)).use { zip ->

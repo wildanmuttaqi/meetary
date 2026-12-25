@@ -1,5 +1,6 @@
 package com.atol.meetary.export
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,6 +10,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingWithDetails
@@ -20,13 +24,104 @@ import com.atol.meetary.ui.components.MarkdownParser
 import com.atol.meetary.ui.documents.MermaidFlowchartParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class ExportedPdfResult(
+    val uri: Uri,
+    val fileName: String,
+    val savedToPublicDownloads: Boolean
+)
+
 object EditorialExporter {
+
+    private fun writeBytesSafelyToUri(context: Context, uri: Uri, bytes: ByteArray) {
+        require(bytes.isNotEmpty()) { "Generated file is empty" }
+        val outStream = runCatching { context.contentResolver.openOutputStream(uri, "w") }.getOrNull()
+            ?: context.contentResolver.openOutputStream(uri)
+            ?: error("Cannot open target file for writing")
+        outStream.use { out ->
+            out.write(bytes)
+            out.flush()
+            if (out is FileOutputStream) {
+                runCatching { out.fd.sync() }
+            }
+        }
+    }
+
+    private fun renderPdfToBytes(renderBlock: (PdfDocument) -> Unit): ByteArray {
+        val document = PdfDocument()
+        val buffer = ByteArrayOutputStream()
+        try {
+            renderBlock(document)
+            document.writeTo(buffer)
+            buffer.flush()
+        } finally {
+            document.close()
+        }
+        val bytes = buffer.toByteArray()
+        require(bytes.size > 32) { "PDF output is empty" }
+        return bytes
+    }
+
+    // Saves a standalone PDF into public Downloads/Meetary (API 29+) so it stays readable even if Meetary is uninstalled.
+    private fun savePdfToPublicDownloadsOrCache(
+        context: Context,
+        baseFileName: String,
+        pdfBytes: ByteArray
+    ): ExportedPdfResult {
+        val fileName = if (baseFileName.endsWith(".pdf", ignoreCase = true)) baseFileName else "$baseFileName.pdf"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val timestampSuffix = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val uniqueName = "${fileName.removeSuffix(".pdf")}-$timestampSuffix.pdf"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Meetary")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val insertedUri = runCatching {
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            }.getOrNull()
+            if (insertedUri != null) {
+                val writeResult = runCatching {
+                    writeBytesSafelyToUri(context, insertedUri, pdfBytes)
+                    val doneValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(insertedUri, doneValues, null, null)
+                }
+                if (writeResult.isSuccess) {
+                    return ExportedPdfResult(
+                        uri = insertedUri,
+                        fileName = uniqueName,
+                        savedToPublicDownloads = true
+                    )
+                } else {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+            }
+        }
+
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val outFile = File(exportsDir, fileName)
+        FileOutputStream(outFile).use { fos ->
+            fos.write(pdfBytes)
+            fos.flush()
+            runCatching { fos.fd.sync() }
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+        return ExportedPdfResult(
+            uri = uri,
+            fileName = fileName,
+            savedToPublicDownloads = false
+        )
+    }
 
     suspend fun writeMarkdownToUri(
         context: Context,
@@ -34,10 +129,7 @@ object EditorialExporter {
         details: MeetingWithDetails
     ) = withContext(Dispatchers.IO) {
         val markdown = SummaryMarkdownFormatter.format(details)
-        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(markdown.toByteArray(Charsets.UTF_8))
-            out.flush()
-        } ?: error("Cannot open target file for Markdown export")
+        writeBytesSafelyToUri(context, uri, markdown.toByteArray(Charsets.UTF_8))
     }
 
     suspend fun writeEditorialPdfToUri(
@@ -45,41 +137,22 @@ object EditorialExporter {
         uri: Uri,
         details: MeetingWithDetails
     ) = withContext(Dispatchers.IO) {
-        val document = PdfDocument()
-        try {
-            renderEditorialMomPdf(document, details)
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                document.writeTo(out)
-                out.flush()
-            } ?: error("Cannot open target file for PDF export")
-        } finally {
-            document.close()
-        }
+        val pdfBytes = renderPdfToBytes { renderEditorialMomPdf(it, details) }
+        writeBytesSafelyToUri(context, uri, pdfBytes)
     }
 
     suspend fun createShareableMomPdfUri(
         context: Context,
         details: MeetingWithDetails
-    ): Uri = withContext(Dispatchers.IO) {
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+    ): ExportedPdfResult = withContext(Dispatchers.IO) {
         val safeName = details.meeting.title
             .lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
             .ifBlank { "meetary-mom" }
-            .take(48)
-        val outFile = File(exportsDir, "$safeName.pdf")
-        val document = PdfDocument()
-        try {
-            renderEditorialMomPdf(document, details)
-            FileOutputStream(outFile).use { fos ->
-                document.writeTo(fos)
-                fos.flush()
-            }
-        } finally {
-            document.close()
-        }
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            .take(44)
+        val pdfBytes = renderPdfToBytes { renderEditorialMomPdf(it, details) }
+        savePdfToPublicDownloadsOrCache(context, "$safeName.pdf", pdfBytes)
     }
 
     suspend fun writeMindMapPdfToUri(
@@ -87,41 +160,22 @@ object EditorialExporter {
         uri: Uri,
         breakdown: DocumentBreakdownEntity
     ) = withContext(Dispatchers.IO) {
-        val document = PdfDocument()
-        try {
-            renderMindMapPdf(document, breakdown)
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                document.writeTo(out)
-                out.flush()
-            } ?: error("Cannot open target file for Mind Map PDF export")
-        } finally {
-            document.close()
-        }
+        val pdfBytes = renderPdfToBytes { renderMindMapPdf(it, breakdown) }
+        writeBytesSafelyToUri(context, uri, pdfBytes)
     }
 
     suspend fun createShareableMindMapPdfUri(
         context: Context,
         breakdown: DocumentBreakdownEntity
-    ): Uri = withContext(Dispatchers.IO) {
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+    ): ExportedPdfResult = withContext(Dispatchers.IO) {
         val safeName = breakdown.title
             .lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
             .ifBlank { "meetary-mindmap" }
-            .take(48)
-        val outFile = File(exportsDir, "$safeName-mindmap.pdf")
-        val document = PdfDocument()
-        try {
-            renderMindMapPdf(document, breakdown)
-            FileOutputStream(outFile).use { fos ->
-                document.writeTo(fos)
-                fos.flush()
-            }
-        } finally {
-            document.close()
-        }
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            .take(40)
+        val pdfBytes = renderPdfToBytes { renderMindMapPdf(it, breakdown) }
+        savePdfToPublicDownloadsOrCache(context, "$safeName-mindmap.pdf", pdfBytes)
     }
 
     fun formatMindMapAsMarkdown(breakdown: DocumentBreakdownEntity): String = buildString {

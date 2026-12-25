@@ -3,6 +3,14 @@ package com.atol.meetary.ui.projects
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -50,6 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.DocumentBreakdownStatus
+import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.ui.components.AudioImportTemplateBottomSheet
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
@@ -106,6 +118,21 @@ fun ProjectDetailScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showPasteDocDialog by remember { mutableStateOf(false) }
+    var showImportTemplateSheet by remember { mutableStateOf(false) }
+    var pendingImportTemplate by remember { mutableStateOf(MeetingTemplate.GENERAL) }
+
+    val projMeetingsListState = rememberLazyListState()
+    val projDocsListState = rememberLazyListState()
+    val isProjMeetingsScrolled by remember {
+        derivedStateOf {
+            projMeetingsListState.firstVisibleItemIndex > 0 || projMeetingsListState.firstVisibleItemScrollOffset > 72
+        }
+    }
+    val isProjDocsScrolled by remember {
+        derivedStateOf {
+            projDocsListState.firstVisibleItemIndex > 0 || projDocsListState.firstVisibleItemScrollOffset > 72
+        }
+    }
 
     val inSelectionMode = selectedIds.isNotEmpty()
     BackHandler(enabled = inSelectionMode) {
@@ -126,7 +153,7 @@ fun ProjectDetailScreen(
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.importAudioIntoProject(uri)
+        if (uri != null) viewModel.importAudioIntoProject(uri, pendingImportTemplate)
     }
 
     val documentPicker = rememberLauncherForActivityResult(
@@ -275,6 +302,18 @@ fun ProjectDetailScreen(
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text(strings.cancelLabel, color = colors.inkMuted)
                 }
+            }
+        )
+    }
+
+    if (showImportTemplateSheet) {
+        AudioImportTemplateBottomSheet(
+            selectedTemplate = pendingImportTemplate,
+            onSelectTemplate = { pendingImportTemplate = it },
+            onDismiss = { showImportTemplateSheet = false },
+            onConfirmChooseFile = {
+                showImportTemplateSheet = false
+                audioPicker.launch(arrayOf("audio/*", "video/*"))
             }
         )
     }
@@ -449,24 +488,37 @@ fun ProjectDetailScreen(
                             modifier = Modifier.weight(1f),
                             label = "project_tab_transition"
                         ) { tab ->
+                        val reducedMotion = MeetaryThemeTokens.reducedMotion
                         if (tab == 0) {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                item(key = "proj_rec_actions") {
+                            val openProjAudioImport = {
+                                pendingImportTemplate = state.defaultTemplate
+                                showImportTemplateSheet = true
+                            }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                AnimatedVisibility(
+                                    visible = isProjMeetingsScrolled && !inSelectionMode,
+                                    enter = expandVertically(
+                                        animationSpec = if (reducedMotion) tween(0) else spring(
+                                            dampingRatio = 0.84f,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) + fadeIn(tween(if (reducedMotion) 0 else 160)),
+                                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 140)) +
+                                        fadeOut(tween(if (reducedMotion) 0 else 110))
+                                ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Button(
                                             onClick = { onStartRecordingInProject(project.id) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(vertical = 12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(38.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
                                                 contentColor = colors.onTerracotta
@@ -475,29 +527,80 @@ fun ProjectDetailScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Mic,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.recordInProjectCta)
+                                            Text(text = strings.compactRecordShortCta, style = MaterialTheme.typography.labelMedium)
                                         }
                                         OutlinedButton(
-                                            onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
+                                            onClick = openProjAudioImport,
                                             enabled = !state.isImportingAudio,
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier.height(38.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.AudioFile,
                                                 contentDescription = null,
                                                 tint = colors.ink,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.importShortCta, color = colors.ink)
+                                            Text(text = strings.importShortCta, color = colors.ink, style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
+                                LazyColumn(
+                                    state = projMeetingsListState,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    item(key = "proj_rec_actions") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Button(
+                                                onClick = { onStartRecordingInProject(project.id) },
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(vertical = 12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = colors.terracotta,
+                                                    contentColor = colors.onTerracotta
+                                                )
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Mic,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = strings.recordInProjectCta)
+                                            }
+                                            OutlinedButton(
+                                                onClick = openProjAudioImport,
+                                                enabled = !state.isImportingAudio,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                                border = BorderStroke(1.dp, colors.rule)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AudioFile,
+                                                    contentDescription = null,
+                                                    tint = colors.ink,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = strings.importShortCta, color = colors.ink)
+                                            }
+                                        }
+                                    }
 
                                 if (state.isImportingAudio) {
                                     item(key = "proj_audio_loading") {
@@ -586,37 +689,47 @@ fun ProjectDetailScreen(
                                                 )
                                             }
                                         }
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                item(key = "proj_doc_actions") {
+                            val launchProjDocPicker = {
+                                documentPicker.launch(
+                                    arrayOf(
+                                        "application/pdf",
+                                        "text/plain",
+                                        "text/markdown",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                    )
+                                )
+                            }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                AnimatedVisibility(
+                                    visible = isProjDocsScrolled && !inSelectionMode,
+                                    enter = expandVertically(
+                                        animationSpec = if (reducedMotion) tween(0) else spring(
+                                            dampingRatio = 0.84f,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) + fadeIn(tween(if (reducedMotion) 0 else 160)),
+                                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 140)) +
+                                        fadeOut(tween(if (reducedMotion) 0 else 110))
+                                ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Button(
-                                            onClick = {
-                                                documentPicker.launch(
-                                                    arrayOf(
-                                                        "application/pdf",
-                                                        "text/plain",
-                                                        "text/markdown",
-                                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                                    )
-                                                )
-                                            },
+                                            onClick = launchProjDocPicker,
                                             enabled = !state.isAnalyzingDocument,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(vertical = 12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(38.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
                                                 contentColor = colors.onTerracotta
@@ -625,29 +738,81 @@ fun ProjectDetailScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.UploadFile,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.uploadDocumentCta)
+                                            Text(text = strings.compactUploadShortCta, style = MaterialTheme.typography.labelMedium)
                                         }
                                         OutlinedButton(
                                             onClick = { showPasteDocDialog = true },
                                             enabled = !state.isAnalyzingDocument,
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            modifier = Modifier.height(38.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Description,
                                                 contentDescription = null,
                                                 tint = colors.ink,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                            Text(text = strings.pasteTextShortCta, color = colors.ink, style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
+                                LazyColumn(
+                                    state = projDocsListState,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    item(key = "proj_doc_actions") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Button(
+                                                onClick = launchProjDocPicker,
+                                                enabled = !state.isAnalyzingDocument,
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(vertical = 12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = colors.terracotta,
+                                                    contentColor = colors.onTerracotta
+                                                )
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.UploadFile,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = strings.uploadDocumentCta)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showPasteDocDialog = true },
+                                                enabled = !state.isAnalyzingDocument,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                                border = BorderStroke(1.dp, colors.rule)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Description,
+                                                    contentDescription = null,
+                                                    tint = colors.ink,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                            }
+                                        }
+                                    }
 
                                 if (state.isAnalyzingDocument) {
                                     item(key = "proj_doc_loading") {
@@ -679,8 +844,9 @@ fun ProjectDetailScreen(
                                                     onOpenDocument(doc.id)
                                                 }
                                             },
-                                            onLongClick = { toggleSelection(doc.id) }
-                                        )
+                                                onLongClick = { toggleSelection(doc.id) }
+                                            )
+                                        }
                                     }
                                 }
                             }

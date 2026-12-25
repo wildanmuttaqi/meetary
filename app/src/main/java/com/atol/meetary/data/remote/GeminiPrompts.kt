@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class ChunkExtractionPayload(
+    val hasSpeech: Boolean = true,
     val transcript: String = "",
     val summaryNotes: String = "",
     val participants: List<String> = emptyList(),
@@ -80,7 +81,7 @@ object GeminiPrompts {
         1. COMPLETENESS OVER BREVITY: Never compress a rich discussion into vague 1-line summaries like "discussed marketing strategy" or "talked about product specs". Always preserve the actual substance: exact numbers, budgets, prices, percentages, specifications, product/feature names, target dates, options compared, pros/cons, and reasoning ("why").
         2. FULL TIMELINE COVERAGE: Cover every meaningful subject from the beginning, middle, and end of the meeting. Never drop topics from later segments.
         3. TOPIC FIDELITY: Group discussion points strictly according to what was actually discussed in the meeting, giving each major subject its own structured topic with concrete bullet-worthy facts and a clear outcome.
-        4. GROUNDED ACCURACY: Never invent names, numbers, dates, decisions, or tasks that were not spoken in the audio/transcript. If a detail is ambiguous, note it under openIssues rather than guessing.
+        4. GROUNDED ACCURACY & ZERO HALLUCINATION: Never invent names, products, numbers, dates, decisions, or tasks that were not spoken in the audio/transcript. If the audio is silent, noise-only, too short, or contains no intelligible human speech, NEVER fabricate a fictional meeting or example summary; explicitly report no speech and leave content fields empty. If a spoken detail is ambiguous, note it under openIssues rather than guessing.
         5. CLEAN OUTPUT: Follow the requested JSON schema strictly, avoid repeating words or syllables in loops, and do not use em dashes.
     """.trimIndent()
 
@@ -137,8 +138,9 @@ object GeminiPrompts {
             You are processing audio segment #$chunkIndex (starting at $startOffsetFormatted) of a meeting titled "$meetingTitle".
             Listen carefully to EVERY spoken detail in this audio segment and return ONLY valid JSON matching this exact structure:
             {
+              "hasSpeech": true,
               "transcript": "Accurate, complete near-verbatim transcript of all spoken content in this segment. Preserve exact numbers, prices, specs, product names, and speaker viewpoints. Leave empty string if silent or unintelligible.",
-              "summaryNotes": "Detailed factual synthesis of EVERYTHING discussed in this segment (all key topics, concrete numbers/budgets/specs/targets, comparisons, arguments, objections, and conclusions). Do not oversimplify into 1 or 2 vague sentences.",
+              "summaryNotes": "Detailed factual synthesis of EVERYTHING discussed in this segment (all key topics, concrete numbers/budgets/specs/targets, comparisons, arguments, objections, and conclusions). Leave empty string if hasSpeech is false.",
               "participants": ["Names or roles of speakers or attendees explicitly mentioned in this segment. Empty array if none."],
               "decisions": ["All explicit decisions or agreements made in this segment, including exact figures or criteria if stated. Empty array if none."],
               "actionItems": [
@@ -151,10 +153,12 @@ object GeminiPrompts {
               "openIssues": ["Unresolved questions, risks, blockers, or deferred items mentioned in this segment. Empty array if none."]
             }
             $glossaryBlock
-            Rules:
+            CRITICAL ANTI-HALLUCINATION RULES:
+            - First verify whether the audio actually contains intelligible human speech.
+            - If the audio is silent, background noise only, tapping/mic clicks only, music only, cut off too short, or contains no intelligible human speech: you MUST set "hasSpeech": false, set "transcript": "", set "summaryNotes": "", and return empty arrays [] for participants, decisions, actionItems, and openIssues.
+            - NEVER invent, imagine, or fabricate a sample/placeholder meeting, product name, date, participant, decision, or task when no real speech is heard.
             - $langInstruction
-            - Preserve concrete details: numbers, budgets, prices, technical specs, metrics, names, and reasons behind proposals.
-            - Do not invent facts, names, dates, or decisions that were not spoken.
+            - Preserve concrete details when speech IS present: numbers, budgets, prices, technical specs, metrics, names, and reasons behind proposals.
             - Never repeat syllables, hyphenated fragments, or words in a loop; if speech becomes unclear or silent, end that sentence cleanly.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
@@ -253,7 +257,7 @@ object GeminiPrompts {
             - DO NOT DROP DETAILS: You must synthesize ALL $segmentCount segments from start to finish. Create one dedicated entry in discussionTopics for EACH distinct subject discussed (for a multi-topic meeting, include 4 to 10+ focused topics rather than lumping everything into 2 generic items).
             - BE CONCRETE, NOT VAGUE: Never write "membahas spesifikasi dan anggaran" without listing the actual specs, numbers, and budget figures spoken in the segments.
             - Deduplicate repeated points across adjacent segments while keeping every unique fact, figure, and argument.
-            - Never invent participants, owners, deadlines, or facts not supported by the segments.
+            - Never invent participants, owners, deadlines, products, dates, or facts not supported by the segments. If the segments contain no meaningful spoken content, do NOT fabricate a meeting; keep suggestedTitle empty, state clearly in overview that no audible meeting speech was detected, and leave all lists empty.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
 
@@ -482,9 +486,13 @@ object GeminiPrompts {
             lenientJson.decodeFromString<ChunkExtractionPayload>(cleaned)
         }.getOrElse {
             ChunkExtractionPayload(
+                hasSpeech = false,
                 transcript = "",
                 summaryNotes = rawText.trim().take(1200)
             )
+        }
+        if (!parsed.hasSpeech) {
+            return ChunkExtractionPayload(hasSpeech = false)
         }
         return parsed.copy(
             transcript = collapseRepetitionLoops(parsed.transcript),

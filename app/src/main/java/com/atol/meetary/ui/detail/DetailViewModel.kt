@@ -287,10 +287,15 @@ class DetailViewModel(
         viewModelScope.launch {
             runCatching {
                 val details = container.repository.getMeetingDetails(meetingId) ?: error("Meeting not found")
-                val pdfUri = container.repository.createShareableMomPdfUri(meetingId)
-                pdfUri to details.meeting.title
-            }.onSuccess { (pdfUri, title) ->
-                navEventsChannel.send(DetailNavEvent.SharePdfUri(pdfUri, title))
+                val exported = container.repository.createShareableMomPdfUri(meetingId)
+                exported to details.meeting.title
+            }.onSuccess { (exported, title) ->
+                if (exported.savedToPublicDownloads) {
+                    navEventsChannel.send(
+                        DetailNavEvent.ShowMessage("PDF disimpan di Downloads/Meetary/${exported.fileName}")
+                    )
+                }
+                navEventsChannel.send(DetailNavEvent.SharePdfUri(exported.uri, title))
             }.onFailure { err ->
                 navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "PDF share failed"))
             }

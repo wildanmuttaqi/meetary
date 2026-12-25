@@ -149,9 +149,21 @@ fun DocumentBreakdownScreen(
                             type = "application/pdf"
                             putExtra(Intent.EXTRA_SUBJECT, event.title)
                             putExtra(Intent.EXTRA_STREAM, event.uri)
+                            clipData = ClipData.newRawUri(event.title, event.uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(intent, strings.sharePdfCta))
+                    }
+                    is DocumentDetailEvent.OpenSourceFile -> {
+                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(event.uri, event.mimeType)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(viewIntent, strings.openSourceFileCta))
+                        }.onFailure {
+                            snackbarHostState.showSnackbar(strings.noAppToOpenFileError)
+                        }
                     }
                 }
             }
@@ -370,6 +382,13 @@ fun DocumentBreakdownScreen(
                                     containerColor = colors.sheet
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text(strings.openSourceFileCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflow = false
+                                            viewModel.openSourceDocument()
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(strings.assignProjectCta, color = colors.ink) },
                                         onClick = {
                                             showOverflow = false
@@ -466,7 +485,11 @@ fun DocumentBreakdownScreen(
                                         modifier = Modifier.semantics { heading() }
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         if (linkedProject != null) {
                                             ModernPillBadge(
                                                 text = linkedProject.name,
@@ -479,6 +502,31 @@ fun DocumentBreakdownScreen(
                                                 text = doc.sourceFileName,
                                                 textColor = colors.inkMuted,
                                                 containerColor = colors.sheetTinted
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Surface(
+                                        onClick = { viewModel.openSourceDocument() },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.slateSoft,
+                                        border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.2f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.ExternalLink,
+                                                contentDescription = null,
+                                                tint = colors.slateInk,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.openSourceFileCta,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.slateInk
                                             )
                                         }
                                     }

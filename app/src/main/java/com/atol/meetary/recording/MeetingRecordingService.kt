@@ -289,11 +289,14 @@ class MeetingRecordingService : Service() {
             val voicedRatio = if (chunkTotalSamples > 0) {
                 chunkVoicedSamples.toFloat() / chunkTotalSamples.toFloat()
             } else {
-                1f
+                0f
             }
-            val chunkLooksSilent = chunkTotalSamples >= 25 &&
-                chunkPeakAmplitude < SILENCE_PEAK_THRESHOLD &&
-                voicedRatio < SILENCE_VOICED_RATIO_LIMIT
+            val shortWithoutSustainedSpeech = capturedDuration < MIN_MEANINGFUL_SPEECH_DURATION_MS &&
+                chunkVoicedSamples < MIN_VOICED_SAMPLES_FOR_SHORT_CLIP
+            val chunkLooksSilent = shortWithoutSustainedSpeech ||
+                (chunkTotalSamples >= 5 &&
+                    chunkPeakAmplitude < SILENCE_PEAK_THRESHOLD &&
+                    voicedRatio < SILENCE_VOICED_RATIO_LIMIT)
 
             val finishedFile = withContext(Dispatchers.IO) {
                 recorder.stopSegment()
@@ -498,6 +501,8 @@ class MeetingRecordingService : Service() {
         private const val NOTIFICATION_ID = 4201
         private const val TICK_INTERVAL_MS = 100L
         private const val MIN_CHUNK_DURATION_MS = 800L
+        private const val MIN_MEANINGFUL_SPEECH_DURATION_MS = 2_500L
+        private const val MIN_VOICED_SAMPLES_FOR_SHORT_CLIP = 8
         private const val VOICED_AMPLITUDE_THRESHOLD = 0.22f
         private const val SILENCE_PEAK_THRESHOLD = 0.25f
         private const val SILENCE_VOICED_RATIO_LIMIT = 0.03f

@@ -251,6 +251,7 @@ fun DetailScreen(
                             type = "application/pdf"
                             putExtra(Intent.EXTRA_SUBJECT, event.title)
                             putExtra(Intent.EXTRA_STREAM, event.uri)
+                            clipData = ClipData.newRawUri(event.title, event.uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(shareIntent, strings.sharePdfCta))

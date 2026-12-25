@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 
@@ -361,6 +362,150 @@ fun AiEditBottomSheet(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
+        }
+    }
+}
+
+// Template selector sheet shown before launching the audio/video file picker for import.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioImportTemplateBottomSheet(
+    selectedTemplate: MeetingTemplate,
+    onSelectTemplate: (MeetingTemplate) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirmChooseFile: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.sheet,
+        contentColor = colors.ink,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.rule)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ModernIconBadge(
+                    icon = LucideIcons.FileAudio,
+                    tint = colors.terracotta,
+                    containerColor = colors.accentSoft,
+                    size = 42.dp,
+                    iconSize = 20.dp,
+                    cornerRadius = 13.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.importTemplateSheetTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.ink
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = strings.importTemplateSheetSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                ModernTonalIconButton(
+                    icon = LucideIcons.X,
+                    contentDescription = strings.cancelLabel,
+                    onClick = onDismiss
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MeetingTemplate.entries.forEach { template ->
+                    val isSelected = template == selectedTemplate
+                    Surface(
+                        onClick = { onSelectTemplate(template) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) colors.accentSoft else colors.paper,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) colors.terracotta else colors.rule
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.templateName(template),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isSelected) colors.terracotta else colors.ink
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = strings.templateDescription(template),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            SelectionCheckBadge(selected = isSelected)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = onConfirmChooseFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.terracotta,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = LucideIcons.FileAudio,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.importTemplateContinueCta,
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }

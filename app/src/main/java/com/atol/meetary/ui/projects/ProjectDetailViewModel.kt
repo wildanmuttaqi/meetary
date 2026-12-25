@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.atol.meetary.AppContainer
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.ProjectEntity
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +26,8 @@ sealed interface ProjectDetailUiState {
         val meetings: List<MeetingListItem>,
         val documents: List<DocumentBreakdownEntity>,
         val isImportingAudio: Boolean,
-        val isAnalyzingDocument: Boolean
+        val isAnalyzingDocument: Boolean,
+        val defaultTemplate: MeetingTemplate = MeetingTemplate.GENERAL
     ) : ProjectDetailUiState
 }
 
@@ -50,13 +52,20 @@ class ProjectDetailViewModel(
         container.repository.observeProject(projectId),
         container.repository.observeMeetingsForProject(projectId),
         container.repository.observeDocumentBreakdownsForProject(projectId),
-        isImportingAudio,
-        isAnalyzingDocument
-    ) { project, meetings, documents, importingAudio, analyzingDoc ->
+        combine(isImportingAudio, isAnalyzingDocument) { a, d -> a to d },
+        container.settingsStore.settingsFlow
+    ) { project, meetings, documents, (importingAudio, analyzingDoc), settings ->
         if (project == null) {
             ProjectDetailUiState.NotFound
         } else {
-            ProjectDetailUiState.Ready(project, meetings, documents, importingAudio, analyzingDoc)
+            ProjectDetailUiState.Ready(
+                project = project,
+                meetings = meetings,
+                documents = documents,
+                isImportingAudio = importingAudio,
+                isAnalyzingDocument = analyzingDoc,
+                defaultTemplate = settings.defaultTemplate
+            )
         }
     }.stateIn(
         scope = viewModelScope,
@@ -93,12 +102,16 @@ class ProjectDetailViewModel(
         }
     }
 
-    fun importAudioIntoProject(uri: Uri) {
+    fun importAudioIntoProject(uri: Uri, template: MeetingTemplate? = null) {
         if (isImportingAudio.value) return
         viewModelScope.launch {
             isImportingAudio.value = true
             runCatching {
-                container.repository.importExternalAudio(uri = uri, projectId = projectId)
+                container.repository.importExternalAudio(
+                    uri = uri,
+                    projectId = projectId,
+                    template = template
+                )
             }.onSuccess { meetingId ->
                 eventsChannel.send(ProjectDetailEvent.OpenMeeting(meetingId))
             }.onFailure { err ->

@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MeetingPhotoEntity::class,
         TokenUsageEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(MeetaryConverters::class)
@@ -163,6 +163,12 @@ abstract class MeetaryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE document_breakdowns ADD COLUMN sourceFilePath TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): MeetaryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -170,7 +176,7 @@ abstract class MeetaryDatabase : RoomDatabase() {
                     MeetaryDatabase::class.java,
                     "meetary.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { instance = it }

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.atol.meetary.AppContainer
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.ProjectListItem
 import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.recording.RecordingSessionState
@@ -24,16 +25,19 @@ data class HomeUiState(
     val meetings: List<MeetingListItem> = emptyList(),
     val filteredMeetings: List<MeetingListItem> = emptyList(),
     val documents: List<DocumentBreakdownEntity> = emptyList(),
+    val filteredDocuments: List<DocumentBreakdownEntity> = emptyList(),
     val projects: List<ProjectListItem> = emptyList(),
     val projectTags: List<String> = emptyList(),
     val selectedTag: String = "",
     val searchQuery: String = "",
+    val documentSearchQuery: String = "",
     val openTasksCount: Int = 0,
     val hasApiKey: Boolean = false,
     val isImportingAudio: Boolean = false,
     val isAnalyzingDocument: Boolean = false,
     val recordingState: RecordingSessionState = RecordingSessionState(),
-    val themePreference: ThemePreference = ThemePreference.SYSTEM
+    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val defaultTemplate: MeetingTemplate = MeetingTemplate.GENERAL
 )
 
 sealed interface HomeNavEvent {
@@ -46,20 +50,24 @@ sealed interface HomeNavEvent {
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
+    private val documentSearchQuery = MutableStateFlow("")
     private val selectedTag = MutableStateFlow("")
     private val isImportingAudio = MutableStateFlow(false)
     private val isAnalyzingDocument = MutableStateFlow(false)
     private val eventsChannel = Channel<HomeNavEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
+    private val queryStateFlow = combine(searchQuery, documentSearchQuery, selectedTag) { mq, dq, tag ->
+        Triple(mq, dq, tag)
+    }
+
     private val filterFlow = combine(
-        searchQuery,
-        selectedTag,
+        queryStateFlow,
         isImportingAudio,
         container.sharedImportController.isProcessingShare,
         isAnalyzingDocument
-    ) { q, tag, importingAudio, sharingMedia, analyzingDoc ->
-        HomeFilterSnapshot(q, tag, importingAudio || sharingMedia, analyzingDoc)
+    ) { (q, dq, tag), importingAudio, sharingMedia, analyzingDoc ->
+        HomeFilterSnapshot(q, dq, tag, importingAudio || sharingMedia, analyzingDoc)
     }
 
     private val metaFlow = combine(
@@ -69,7 +77,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.recordingController.state,
         container.settingsStore.settingsFlow
     ) { tags, openCount, hasKey, recording, settings ->
-        HomeMetaSnapshot(tags, openCount, hasKey, recording, settings.themePreference)
+        HomeMetaSnapshot(tags, openCount, hasKey, recording, settings.themePreference, settings.defaultTemplate)
     }
 
     private val workspaceDataFlow = combine(
@@ -96,21 +104,31 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 item.meeting.decisions.any { it.lowercase().contains(normalized) }
             tagMatch && queryMatch
         }
+        val normalizedDoc = filter.documentQuery.trim().lowercase()
+        val filteredDocs = docs.filter { doc ->
+            normalizedDoc.isEmpty() ||
+                doc.title.lowercase().contains(normalizedDoc) ||
+                doc.sourceFileName.lowercase().contains(normalizedDoc) ||
+                doc.documentSummary.lowercase().contains(normalizedDoc)
+        }
         HomeUiState(
             isLoading = false,
             meetings = meetings,
             filteredMeetings = filtered,
             documents = docs,
+            filteredDocuments = filteredDocs,
             projects = projects,
             projectTags = meta.projectTags,
             selectedTag = filter.selectedTag,
             searchQuery = filter.query,
+            documentSearchQuery = filter.documentQuery,
             openTasksCount = meta.openTasksCount,
             hasApiKey = meta.hasApiKey,
             isImportingAudio = filter.isImportingAudio,
             isAnalyzingDocument = filter.isAnalyzingDocument,
             recordingState = meta.recordingState,
-            themePreference = meta.themePreference
+            themePreference = meta.themePreference,
+            defaultTemplate = meta.defaultTemplate
         )
     }.stateIn(
         scope = viewModelScope,
@@ -122,6 +140,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         searchQuery.value = query
     }
 
+    fun onDocumentSearchQueryChanged(query: String) {
+        documentSearchQuery.value = query
+    }
+
     fun onSelectProjectTag(tag: String) {
         selectedTag.value = if (selectedTag.value == tag) "" else tag
     }
@@ -131,14 +153,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         selectedTag.value = ""
     }
 
-    fun importAudioFile(uri: Uri) {
+    fun importAudioFile(uri: Uri, template: MeetingTemplate? = null) {
         if (isImportingAudio.value) return
         viewModelScope.launch {
             isImportingAudio.value = true
             runCatching {
                 container.repository.importExternalAudio(
                     uri = uri,
-                    projectTag = selectedTag.value
+                    projectTag = selectedTag.value,
+                    template = template
                 )
             }.onSuccess { meetingId ->
                 eventsChannel.send(HomeNavEvent.OpenImportedMeeting(meetingId))
@@ -226,6 +249,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private data class HomeFilterSnapshot(
         val query: String,
+        val documentQuery: String,
         val selectedTag: String,
         val isImportingAudio: Boolean,
         val isAnalyzingDocument: Boolean
@@ -236,7 +260,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val openTasksCount: Int,
         val hasApiKey: Boolean,
         val recordingState: RecordingSessionState,
-        val themePreference: ThemePreference
+        val themePreference: ThemePreference,
+        val defaultTemplate: MeetingTemplate
     )
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

@@ -1,5 +1,6 @@
 package com.atol.meetary
 
+import com.atol.meetary.data.documents.DocumentReader
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.AppLanguage
 import com.atol.meetary.data.local.AudioChunkEntity
@@ -8,6 +9,7 @@ import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.SummaryLanguage
+import com.atol.meetary.data.remote.ChunkExtractionPayload
 import com.atol.meetary.data.remote.GeminiApiException
 import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiModelOption
@@ -339,5 +341,59 @@ class LongAudioProcessingTest {
         assertEquals(1, parsed.brainstormItems.size)
         assertEquals("Keamanan", parsed.brainstormItems[0].focusArea)
         assertTrue(parsed.brainstormItems[0].purpose.contains("kecurangan"))
+    }
+
+    @Test
+    fun antiHallucination_rejectsNoSpeechAndSilentChunkPayloads() {
+        val prompt = GeminiPrompts.buildChunkExtractionPrompt(
+            meetingTitle = "Rapat",
+            chunkIndex = 1,
+            startOffsetFormatted = "00:00",
+            summaryLanguage = SummaryLanguage.ID,
+            appLanguage = AppLanguage.ID
+        )
+        assertTrue(prompt.contains("hasSpeech"))
+        assertTrue(prompt.contains("CRITICAL ANTI-HALLUCINATION RULES"))
+
+        val parsedNoSpeech = GeminiPrompts.parseChunkExtraction(
+            """
+            {
+              "hasSpeech": false,
+              "transcript": "Rapat SmartBudget palsu",
+              "summaryNotes": "Halusinasi",
+              "participants": ["Tim Marketing"]
+            }
+            """.trimIndent()
+        )
+        assertFalse(parsedNoSpeech.hasSpeech)
+        assertEquals("", parsedNoSpeech.transcript)
+        assertTrue(parsedNoSpeech.participants.isEmpty())
+        assertFalse(MeetingRepository.isMeaningfulChunkExtract(parsedNoSpeech))
+
+        assertFalse(
+            MeetingRepository.isMeaningfulChunkExtract(
+                ChunkExtractionPayload(hasSpeech = true, transcript = "[hening] (noise)", summaryNotes = "Tidak ada suara")
+            )
+        )
+        assertFalse(
+            MeetingRepository.isMeaningfulChunkExtract(
+                ChunkExtractionPayload(hasSpeech = true, transcript = "Tidak terdengar percakapan pada audio.", summaryNotes = "")
+            )
+        )
+        assertTrue(
+            MeetingRepository.isMeaningfulChunkExtract(
+                ChunkExtractionPayload(
+                    hasSpeech = true,
+                    transcript = "Kita sepakat menunda rilis modul pembayaran sampai hari Jumat.",
+                    summaryNotes = "Rilis modul pembayaran ditunda sampai Jumat."
+                )
+            )
+        )
+    }
+
+    @Test
+    fun documentReader_sanitizesSourceFileNamesSafely() {
+        assertEquals("SOP_Onboarding_2026.pdf", DocumentReader.sanitizeFileName("SOP/Onboarding:2026.pdf"))
+        assertEquals("document.txt", DocumentReader.sanitizeFileName("   ...   "))
     }
 }
