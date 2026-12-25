@@ -16,6 +16,7 @@ import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.data.repository.SummaryMarkdownFormatter
 import com.atol.meetary.media.PhotoWatermarkManager
+import com.atol.meetary.ui.components.MarkdownParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -531,8 +532,9 @@ private class EditorialPdfWriter(private val document: PdfDocument) {
         availableWidth: Float,
         lineHeight: Float
     ) {
+        val cleanedText = MarkdownParser.stripMarkdownToPlainText(text)
         val safeWidth = availableWidth.coerceAtLeast(80f)
-        text.split("\n").forEach { paragraph ->
+        cleanedText.split("\n").forEach { paragraph ->
             if (paragraph.isBlank()) {
                 cursorY += lineHeight * 0.5f
                 return@forEach

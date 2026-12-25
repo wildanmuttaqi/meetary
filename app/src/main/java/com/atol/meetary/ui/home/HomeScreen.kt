@@ -92,6 +92,7 @@ import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.MeetaryMastheadTitle
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
@@ -1337,8 +1338,8 @@ private fun MeetingArchiveRow(
 
         if (item.meeting.overview.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = item.meeting.overview,
+            MarkdownInlineText(
+                text = item.meeting.overview.replace("\n", " "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 maxLines = 2,

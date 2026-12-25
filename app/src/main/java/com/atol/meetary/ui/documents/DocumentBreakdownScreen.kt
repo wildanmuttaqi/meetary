@@ -79,6 +79,8 @@ import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MarkdownContent
+import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
@@ -580,10 +582,11 @@ fun DocumentBreakdownScreen(
                                                             modifier = Modifier.semantics { heading() }
                                                         )
                                                         Spacer(modifier = Modifier.height(8.dp))
-                                                        Text(
-                                                            text = doc.documentSummary,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = colors.inkMuted
+                                                        MarkdownContent(
+                                                            markdown = doc.documentSummary,
+                                                            bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                            bodyColor = colors.inkMuted,
+                                                            blockSpacing = 6.dp
                                                         )
                                                     }
                                                 }
@@ -620,10 +623,11 @@ fun DocumentBreakdownScreen(
                                                             )
                                                         }
                                                         Spacer(modifier = Modifier.width(12.dp))
-                                                        Text(
-                                                            text = step,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = colors.ink,
+                                                        MarkdownContent(
+                                                            markdown = step,
+                                                            bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                            bodyColor = colors.ink,
+                                                            blockSpacing = 4.dp,
                                                             modifier = Modifier
                                                                 .weight(1f)
                                                                 .padding(top = 3.dp)
@@ -672,10 +676,11 @@ fun DocumentBreakdownScreen(
                                                             )
                                                         }
                                                         Spacer(modifier = Modifier.width(10.dp))
-                                                        Text(
-                                                            text = prompt,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = colors.ink,
+                                                        MarkdownContent(
+                                                            markdown = prompt,
+                                                            bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                            bodyColor = colors.ink,
+                                                            blockSpacing = 4.dp,
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                     }
@@ -767,14 +772,14 @@ private fun MindMapOutlineTree(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    MarkdownInlineText(
                         text = node.label,
                         style = if (depth <= 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                         color = if (depth == 0) colors.onHeroSurface else colors.ink
                     )
                     if (node.note.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
+                        MarkdownInlineText(
                             text = node.note,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (depth == 0) colors.onHeroMuted else colors.inkMuted

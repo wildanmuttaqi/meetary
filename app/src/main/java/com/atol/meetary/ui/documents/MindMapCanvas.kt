@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atol.meetary.data.local.MindMapNode
+import com.atol.meetary.ui.components.MarkdownParser
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 
@@ -187,8 +188,15 @@ fun InteractiveMindMapCanvas(
                             style = Stroke(width = if (item.depth <= 1) 2.2f else 1.4f)
                         )
 
+                        val styledLabel = MarkdownParser.buildInlineAnnotatedString(
+                            raw = item.node.label,
+                            codeBackground = if (item.depth == 0) Color.White.copy(alpha = 0.14f) else colors.sheetTinted,
+                            codeTextColor = if (item.depth == 0) Color.White else colors.terracotta,
+                            accentColor = colors.terracotta,
+                            linkColor = colors.slateInk
+                        )
                         val measured = textMeasurer.measure(
-                            text = item.node.label,
+                            text = styledLabel,
                             style = style,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,

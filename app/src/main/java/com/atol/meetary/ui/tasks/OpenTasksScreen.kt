@@ -58,6 +58,7 @@ import com.atol.meetary.data.local.OpenActionTaskItem
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTonalIconButton
@@ -251,7 +252,7 @@ private fun OpenTaskRow(
                     .weight(1f)
                     .padding(top = 8.dp)
             ) {
-                Text(
+                MarkdownInlineText(
                     text = task.actionItem.description,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.ink

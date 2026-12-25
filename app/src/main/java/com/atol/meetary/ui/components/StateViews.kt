@@ -535,8 +535,8 @@ fun ChunkRow(
 
         if (chunk.transcriptPreview.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = chunk.transcriptPreview,
+            MarkdownInlineText(
+                text = chunk.transcriptPreview.replace("\n", " "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 maxLines = 3,

@@ -68,6 +68,7 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
@@ -575,8 +576,8 @@ fun ProjectDetailScreen(
                                             }
                                             if (item.meeting.overview.isNotBlank()) {
                                                 Spacer(modifier = Modifier.height(8.dp))
-                                                Text(
-                                                    text = item.meeting.overview,
+                                                MarkdownInlineText(
+                                                    text = item.meeting.overview.replace("\n", " "),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = colors.inkMuted,
                                                     maxLines = 2,
@@ -778,8 +779,8 @@ fun DocumentBreakdownRow(
 
         if (doc.documentSummary.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = doc.documentSummary,
+            MarkdownInlineText(
+                text = doc.documentSummary.replace("\n", " "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 maxLines = 2,

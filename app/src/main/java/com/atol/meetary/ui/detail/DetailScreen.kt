@@ -112,6 +112,8 @@ import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.LucideIcons
+import com.atol.meetary.ui.components.MarkdownContent
+import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
 import com.atol.meetary.ui.components.ModernTabAnimatedContent
@@ -1297,7 +1299,7 @@ fun DetailScreen(
                                                                 color = colors.slateInk
                                                             )
                                                             meeting.agenda.forEachIndexed { idx, agendaItem ->
-                                                                Text(
+                                                                MarkdownInlineText(
                                                                     text = "${idx + 1}. $agendaItem",
                                                                     style = MaterialTheme.typography.bodySmall,
                                                                     color = colors.ink
@@ -1340,11 +1342,20 @@ fun DetailScreen(
                                                 }
                                             }
                                             Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = meeting.overview.ifBlank { strings.finalizingBannerBody },
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = if (meeting.overview.isBlank()) colors.inkMuted else colors.ink
-                                            )
+                                            if (meeting.overview.isBlank()) {
+                                                Text(
+                                                    text = strings.finalizingBannerBody,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = colors.inkMuted
+                                                )
+                                            } else {
+                                                MarkdownContent(
+                                                    markdown = meeting.overview,
+                                                    bodyStyle = MaterialTheme.typography.bodyLarge,
+                                                    bodyColor = colors.ink,
+                                                    blockSpacing = 8.dp
+                                                )
+                                            }
                                             Spacer(modifier = Modifier.height(20.dp))
                                             NotebookRule()
                                         }
@@ -1378,7 +1389,7 @@ fun DetailScreen(
                                                         color = colors.slateInk,
                                                         modifier = Modifier.padding(top = 3.dp, end = 10.dp)
                                                     )
-                                                    Text(
+                                                    MarkdownInlineText(
                                                         text = topic.topic,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         color = colors.ink,
@@ -1386,15 +1397,16 @@ fun DetailScreen(
                                                     )
                                                 }
                                                 if (topic.summary.isNotBlank()) {
-                                                    Text(
-                                                        text = topic.summary,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.ink,
+                                                    MarkdownContent(
+                                                        markdown = topic.summary,
+                                                        bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                        bodyColor = colors.ink,
+                                                        blockSpacing = 5.dp,
                                                         modifier = Modifier.padding(start = 26.dp)
                                                     )
                                                 }
                                                 if (topic.outcome.isNotBlank()) {
-                                                    Text(
+                                                    MarkdownInlineText(
                                                         text = "${strings.momOutcomeLabel} ${topic.outcome}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = colors.slateInk,
@@ -1468,10 +1480,11 @@ fun DetailScreen(
                                                     color = colors.terracotta,
                                                     modifier = Modifier.padding(top = 3.dp, end = 12.dp)
                                                 )
-                                                Text(
-                                                    text = decision,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = colors.ink,
+                                                MarkdownContent(
+                                                    markdown = decision,
+                                                    bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                    bodyColor = colors.ink,
+                                                    blockSpacing = 4.dp,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -1602,10 +1615,11 @@ fun DetailScreen(
                                                         color = colors.warning,
                                                         modifier = Modifier.padding(end = 10.dp)
                                                     )
-                                                    Text(
-                                                        text = issue,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.ink,
+                                                    MarkdownContent(
+                                                        markdown = issue,
+                                                        bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                        bodyColor = colors.ink,
+                                                        blockSpacing = 4.dp,
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                 }
@@ -1841,10 +1855,11 @@ fun DetailScreen(
                                                     color = colors.slateInk
                                                 )
                                                 Spacer(modifier = Modifier.height(6.dp))
-                                                Text(
-                                                    text = text,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = colors.ink
+                                                MarkdownContent(
+                                                    markdown = text,
+                                                    bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                    bodyColor = colors.ink,
+                                                    blockSpacing = 6.dp
                                                 )
                                             }
                                             NotebookRule()
@@ -1959,11 +1974,12 @@ fun DetailScreen(
                                                     )
                                                     Spacer(modifier = Modifier.height(8.dp))
                                                     NotebookRule()
-                                                    Spacer(modifier = Modifier.height(8.dp))
-                                                    Text(
-                                                        text = qa.answer,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.ink
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    MarkdownContent(
+                                                        markdown = qa.answer,
+                                                        bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                        bodyColor = colors.ink,
+                                                        blockSpacing = 8.dp
                                                     )
                                                 }
                                             }
@@ -2066,7 +2082,7 @@ private fun ActionItemRow(
                     .weight(1f)
                     .padding(top = 10.dp, end = 4.dp)
             ) {
-                Text(
+                MarkdownInlineText(
                     text = item.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (item.isCompleted) colors.inkMuted else colors.ink,
