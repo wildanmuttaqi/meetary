@@ -21,6 +21,7 @@ import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingDao
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.MeetingPhotoEntity
 import com.atol.meetary.data.local.MeetingQaEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingTemplate
@@ -42,6 +43,7 @@ import com.atol.meetary.data.remote.GeminiModelOption
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.remote.TokenUsageReport
 import com.atol.meetary.export.EditorialExporter
+import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.worker.ActionReminderScheduler
 import com.atol.meetary.worker.ChunkSyncWorker
@@ -126,6 +128,12 @@ class MeetingRepository(
 
     suspend fun deleteProject(projectId: String) {
         dao.deleteProjectKeepingItems(projectId)
+    }
+
+    suspend fun deleteProjects(projectIds: Collection<String>) {
+        projectIds.forEach { id ->
+            dao.deleteProjectKeepingItems(id)
+        }
     }
 
     suspend fun assignMeetingToProject(meetingId: String, projectId: String?) {
@@ -355,6 +363,12 @@ class MeetingRepository(
         dao.deleteDocumentBreakdown(docId)
     }
 
+    suspend fun deleteDocumentBreakdowns(docIds: Collection<String>) {
+        docIds.forEach { id ->
+            dao.deleteDocumentBreakdown(id)
+        }
+    }
+
     fun formatMindMapAsMarkdown(doc: DocumentBreakdownEntity): String =
         EditorialExporter.formatMindMapAsMarkdown(doc)
 
@@ -433,7 +447,8 @@ class MeetingRepository(
         initialTitle: String,
         projectTag: String = "",
         template: MeetingTemplate? = null,
-        projectId: String? = null
+        projectId: String? = null,
+        location: String = ""
     ): MeetingEntity {
         val now = System.currentTimeMillis()
         val settings = settingsStore.getCurrentSettings()
@@ -448,7 +463,8 @@ class MeetingRepository(
             modelUsed = settings.modelId,
             projectTag = resolvedTag,
             template = template ?: settings.defaultTemplate,
-            projectId = linkedProject?.id
+            projectId = linkedProject?.id,
+            location = location.trim()
         )
         dao.insertMeeting(meeting)
         return meeting
@@ -540,6 +556,52 @@ class MeetingRepository(
 
     suspend fun updateMeetingProjectTag(meetingId: String, projectTag: String) {
         dao.updateMeetingProjectTag(meetingId, projectTag.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingLocation(meetingId: String, location: String) {
+        dao.updateMeetingLocation(meetingId, location.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun addMeetingPhotoFromUri(
+        meetingId: String,
+        uri: Uri,
+        caption: String = ""
+    ): Result<MeetingPhotoEntity> = runCatching {
+        val savedFile = PhotoWatermarkManager.importPhotoFromUri(context, meetingId, uri)
+        val photo = MeetingPhotoEntity(
+            id = UUID.randomUUID().toString(),
+            meetingId = meetingId,
+            filePath = savedFile.absolutePath,
+            caption = caption.trim(),
+            createdAtMillis = System.currentTimeMillis()
+        )
+        dao.insertPhoto(photo)
+        photo
+    }
+
+    suspend fun addMeetingPhotoFromFile(
+        meetingId: String,
+        tempFile: File,
+        caption: String = ""
+    ): Result<MeetingPhotoEntity> = runCatching {
+        val savedFile = PhotoWatermarkManager.importPhotoFromFile(context, meetingId, tempFile)
+        val photo = MeetingPhotoEntity(
+            id = UUID.randomUUID().toString(),
+            meetingId = meetingId,
+            filePath = savedFile.absolutePath,
+            caption = caption.trim(),
+            createdAtMillis = System.currentTimeMillis()
+        )
+        dao.insertPhoto(photo)
+        photo
+    }
+
+    suspend fun deleteMeetingPhoto(photoId: String) {
+        val photo = dao.getPhoto(photoId)
+        if (photo != null) {
+            runCatching { File(photo.filePath).delete() }
+        }
+        dao.deletePhoto(photoId)
     }
 
     suspend fun updateMeetingTemplate(meetingId: String, template: MeetingTemplate) {
@@ -881,6 +943,71 @@ class MeetingRepository(
         }
     }
 
+    suspend fun applyAiEditToMeeting(meetingId: String, instruction: String): Result<String> {
+        val cleaned = instruction.trim()
+        if (cleaned.isEmpty()) return Result.failure(IllegalArgumentException("Edit instruction is empty"))
+        val apiKey = apiKeyVault.getApiKey()
+        if (apiKey.isBlank()) {
+            return Result.failure(IllegalStateException("Google AI Studio API key is not set."))
+        }
+        val details = dao.getMeetingDetails(meetingId)
+            ?: return Result.failure(IllegalStateException("Meeting not found"))
+        val settings = settingsStore.getCurrentSettings()
+        val prompt = GeminiPrompts.buildAiEditMeetingPrompt(
+            details = details,
+            userInstruction = cleaned,
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage,
+            glossaryTerms = settings.glossaryTerms
+        )
+
+        return runCatching {
+            val callResult = executeWithRateLimitRetry {
+                geminiApiClient.editMeetingSummaryWithAi(
+                    apiKey = apiKey,
+                    modelId = settings.modelId,
+                    prompt = prompt,
+                    systemInstruction = GeminiPrompts.resolveBaseSystemPrompt(settings.customBasePrompt)
+                )
+            }
+            recordTokenUsage(meetingId, settings.modelId, TokenOperation.EDIT, callResult.usage)
+            val edited = callResult.value
+
+            val existingByDesc = details.actionItems.associateBy { it.description.trim().lowercase() }
+            val mergedActions = edited.actionItems
+                .filter { it.description.isNotBlank() }
+                .mapIndexed { idx, item ->
+                    val desc = item.description.trim()
+                    val existing = existingByDesc[desc.lowercase()]
+                    ActionItemEntity(
+                        id = existing?.id ?: UUID.randomUUID().toString(),
+                        meetingId = meetingId,
+                        description = desc,
+                        owner = item.owner.trim(),
+                        dueHint = item.dueHint.trim(),
+                        isCompleted = existing?.isCompleted ?: false,
+                        sortOrder = idx,
+                        reminderAtMillis = existing?.reminderAtMillis
+                    )
+                }
+
+            val updatedMeeting = details.meeting.copy(
+                participants = edited.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                agenda = edited.agenda.map { it.trim() }.filter { it.isNotEmpty() },
+                overview = edited.overview.trim().ifBlank { details.meeting.overview },
+                discussionTopics = edited.discussionTopics
+                    .map { t -> t.copy(topic = t.topic.trim(), summary = t.summary.trim(), outcome = t.outcome.trim()) }
+                    .filter { it.topic.isNotEmpty() || it.summary.isNotEmpty() },
+                decisions = edited.decisions.map { it.trim() }.filter { it.isNotEmpty() },
+                openIssues = edited.openIssues.map { it.trim() }.filter { it.isNotEmpty() },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+
+            dao.replaceSummaryAndActionItems(updatedMeeting, mergedActions)
+            edited.changeSummary.trim().ifBlank { "Ringkasan dan daftar tugas diperbarui oleh AI." }
+        }
+    }
+
     suspend fun addActionItem(
         meetingId: String,
         description: String,
@@ -947,7 +1074,17 @@ class MeetingRepository(
         details?.chunks?.forEach { chunk ->
             runCatching { File(chunk.filePath).delete() }
         }
+        details?.photos?.forEach { photo ->
+            runCatching { File(photo.filePath).delete() }
+        }
+        PhotoWatermarkManager.deleteMeetingPhotosDir(context, meetingId)
         dao.deleteMeeting(meetingId)
+    }
+
+    suspend fun deleteMeetings(meetingIds: Collection<String>) {
+        meetingIds.forEach { id ->
+            deleteMeeting(id)
+        }
     }
 
     suspend fun testApiConnection(apiKey: String, modelId: String): ConnectionCheckResult =
@@ -1327,7 +1464,13 @@ object SummaryMarkdownFormatter {
         if (details.meeting.projectTag.isNotBlank()) {
             appendLine("- **Proyek / Project:** ${details.meeting.projectTag}")
         }
+        if (details.meeting.location.isNotBlank()) {
+            appendLine("- **Lokasi / Tempat:** ${details.meeting.location}")
+        }
         appendLine("- **Durasi / Duration:** ${MeetingRepository.formatTimestamp(details.meeting.durationMillis)}")
+        if (details.photos.isNotEmpty()) {
+            appendLine("- **Dokumentasi Foto:** ${details.photos.size} foto")
+        }
         if (details.meeting.participants.isNotEmpty()) {
             appendLine("- **Peserta / Participants:** ${details.meeting.participants.joinToString(", ")}")
         }

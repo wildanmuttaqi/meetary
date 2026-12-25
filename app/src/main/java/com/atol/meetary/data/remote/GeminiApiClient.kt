@@ -291,6 +291,33 @@ class GeminiApiClient(
         )
     }
 
+    suspend fun editMeetingSummaryWithAi(
+        apiKey: String,
+        modelId: String,
+        prompt: String,
+        systemInstruction: String? = null
+    ): GeminiCallResult<AiMomEditPayload> = withContext(Dispatchers.IO) {
+        val payload = GenerateContentRequest(
+            systemInstruction = buildSystemInstruction(systemInstruction),
+            contents = listOf(
+                GeminiContent(
+                    parts = listOf(GeminiPart(text = prompt))
+                )
+            ),
+            generationConfig = GenerationConfig(
+                responseMimeType = "application/json",
+                temperature = 0.2,
+                maxOutputTokens = 8192
+            )
+        )
+
+        val result = executeGenerateContent(apiKey, modelId, payload)
+        GeminiCallResult(
+            value = GeminiPrompts.parseAiMomEdit(result.value),
+            usage = result.usage
+        )
+    }
+
     suspend fun askMeetingQuestion(
         apiKey: String,
         modelId: String,

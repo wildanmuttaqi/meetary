@@ -8,6 +8,7 @@ import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingDao
 import com.atol.meetary.data.local.MeetingEntity
+import com.atol.meetary.data.local.MeetingPhotoEntity
 import com.atol.meetary.data.local.MeetingQaEntity
 import com.atol.meetary.data.local.ProjectEntity
 import com.atol.meetary.data.local.TokenUsageEntity
@@ -35,6 +36,7 @@ data class MeetaryBackupSnapshot(
     val actionItems: List<ActionItemEntity> = emptyList(),
     val bookmarks: List<MeetingBookmarkEntity> = emptyList(),
     val qaList: List<MeetingQaEntity> = emptyList(),
+    val photos: List<MeetingPhotoEntity> = emptyList(),
     val tokenUsages: List<TokenUsageEntity> = emptyList()
 )
 
@@ -104,6 +106,7 @@ object EncryptedBackupManager {
             actionItems = dao.getAllActionItems(),
             bookmarks = dao.getAllBookmarks(),
             qaList = dao.getAllQa(),
+            photos = dao.getAllPhotos(),
             tokenUsages = dao.getAllTokenUsage()
         )
         val bytes = encryptSnapshot(snapshot, passphrase)
@@ -130,6 +133,7 @@ object EncryptedBackupManager {
             actionItems = snapshot.actionItems,
             bookmarks = snapshot.bookmarks,
             qaList = snapshot.qaList,
+            photos = snapshot.photos,
             tokenUsages = snapshot.tokenUsages
         )
         snapshot.meetings.size

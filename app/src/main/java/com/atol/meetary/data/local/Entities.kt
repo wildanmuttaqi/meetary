@@ -45,7 +45,8 @@ enum class TokenOperation {
     CHUNK,
     SUMMARY,
     QA,
-    DOCUMENT
+    DOCUMENT,
+    EDIT
 }
 
 enum class ThemePreference {
@@ -120,7 +121,8 @@ data class MeetingEntity(
     val agenda: List<String> = emptyList(),
     val discussionTopics: List<DiscussionTopic> = emptyList(),
     val openIssues: List<String> = emptyList(),
-    val projectId: String? = null
+    val projectId: String? = null,
+    val location: String = ""
 )
 
 @Serializable
@@ -243,6 +245,27 @@ data class MeetingQaEntity(
 
 @Serializable
 @Entity(
+    tableName = "meeting_photos",
+    foreignKeys = [
+        ForeignKey(
+            entity = MeetingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["meetingId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("meetingId")]
+)
+data class MeetingPhotoEntity(
+    @PrimaryKey val id: String,
+    val meetingId: String,
+    val filePath: String,
+    val caption: String = "",
+    val createdAtMillis: Long
+)
+
+@Serializable
+@Entity(
     tableName = "token_usage",
     foreignKeys = [
         ForeignKey(
@@ -276,7 +299,9 @@ data class MeetingWithDetails(
     @Relation(parentColumn = "id", entityColumn = "meetingId")
     val qaHistory: List<MeetingQaEntity> = emptyList(),
     @Relation(parentColumn = "id", entityColumn = "meetingId")
-    val tokenUsages: List<TokenUsageEntity> = emptyList()
+    val tokenUsages: List<TokenUsageEntity> = emptyList(),
+    @Relation(parentColumn = "id", entityColumn = "meetingId")
+    val photos: List<MeetingPhotoEntity> = emptyList()
 )
 
 data class MeetingListItem(

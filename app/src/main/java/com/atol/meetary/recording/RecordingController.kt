@@ -32,13 +32,15 @@ class RecordingController(private val appContext: Context) {
         title: String,
         projectTag: String = "",
         template: MeetingTemplate = MeetingTemplate.GENERAL,
-        projectId: String? = null
+        projectId: String? = null,
+        location: String = ""
     ) {
         val intent = Intent(appContext, MeetingRecordingService::class.java).apply {
             action = MeetingRecordingService.ACTION_START
             putExtra(MeetingRecordingService.EXTRA_MEETING_TITLE, title)
             putExtra(MeetingRecordingService.EXTRA_PROJECT_TAG, projectTag)
             putExtra(MeetingRecordingService.EXTRA_TEMPLATE, template.name)
+            putExtra(MeetingRecordingService.EXTRA_LOCATION, location)
             if (projectId != null) {
                 putExtra(MeetingRecordingService.EXTRA_PROJECT_ID, projectId)
             }

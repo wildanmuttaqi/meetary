@@ -41,6 +41,18 @@ data class FinalSummaryPayload(
 )
 
 @Serializable
+data class AiMomEditPayload(
+    val changeSummary: String = "",
+    val participants: List<String> = emptyList(),
+    val agenda: List<String> = emptyList(),
+    val overview: String = "",
+    val discussionTopics: List<DiscussionTopic> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val actionItems: List<ExtractedActionItem> = emptyList(),
+    val openIssues: List<String> = emptyList()
+)
+
+@Serializable
 data class DocumentBreakdownPayload(
     val suggestedTitle: String = "",
     val documentSummary: String = "",
@@ -317,6 +329,141 @@ object GeminiPrompts {
             User question:
             $question
         """.trimIndent()
+    }
+
+    fun buildAiEditMeetingPrompt(
+        details: MeetingWithDetails,
+        userInstruction: String,
+        summaryLanguage: SummaryLanguage,
+        appLanguage: AppLanguage,
+        glossaryTerms: String = ""
+    ): String {
+        val langInstruction = resolveLanguageDirective(summaryLanguage, appLanguage)
+        val glossaryBlock = if (glossaryTerms.isNotBlank()) {
+            "\nKnown names, teams, and domain terms:\n$glossaryTerms\n"
+        } else {
+            ""
+        }
+
+        val transcriptBlock = buildString {
+            details.chunks.sortedBy { it.sequenceIndex }.forEach { chunk ->
+                val payload = parseChunkExtractionOrNull(chunk.extractedJson)
+                val ts = MeetingRepository.formatTimestamp(chunk.startOffsetMillis)
+                if (payload != null) {
+                    val verbatim = payload.transcript.trim()
+                    val notes = payload.summaryNotes.trim()
+                    if (verbatim.isNotBlank() || notes.isNotBlank()) {
+                        appendLine("[Segment #${chunk.sequenceIndex} | $ts]")
+                        if (verbatim.isNotBlank()) appendLine(verbatim) else appendLine(notes)
+                        if (notes.isNotBlank() && verbatim.isNotBlank()) {
+                            appendLine("Segment notes: $notes")
+                        }
+                        appendLine()
+                    }
+                } else if (chunk.transcriptPreview.isNotBlank()) {
+                    appendLine("[Segment #${chunk.sequenceIndex} | $ts]")
+                    appendLine(chunk.transcriptPreview.trim())
+                    appendLine()
+                }
+            }
+        }
+
+        val currentMomBlock = buildString {
+            appendLine("Title: ${details.meeting.title}")
+            if (details.meeting.location.isNotBlank()) {
+                appendLine("Location: ${details.meeting.location}")
+            }
+            appendLine("Participants: ${details.meeting.participants.joinToString(", ").ifBlank { "(none)" }}")
+            appendLine("Agenda:")
+            if (details.meeting.agenda.isEmpty()) {
+                appendLine("- (none)")
+            } else {
+                details.meeting.agenda.forEachIndexed { idx, a -> appendLine("${idx + 1}. $a") }
+            }
+            appendLine("Overview:")
+            appendLine(details.meeting.overview.ifBlank { "(empty)" })
+            appendLine("Discussion Topics:")
+            if (details.meeting.discussionTopics.isEmpty()) {
+                appendLine("- (none)")
+            } else {
+                details.meeting.discussionTopics.forEachIndexed { idx, t ->
+                    appendLine("${idx + 1}. ${t.topic}")
+                    if (t.summary.isNotBlank()) appendLine("   Summary: ${t.summary}")
+                    if (t.outcome.isNotBlank()) appendLine("   Outcome: ${t.outcome}")
+                }
+            }
+            appendLine("Decisions:")
+            if (details.meeting.decisions.isEmpty()) {
+                appendLine("- (none)")
+            } else {
+                details.meeting.decisions.forEachIndexed { idx, d -> appendLine("${idx + 1}. $d") }
+            }
+            appendLine("Action Items:")
+            if (details.actionItems.isEmpty()) {
+                appendLine("- (none)")
+            } else {
+                details.actionItems.sortedBy { it.sortOrder }.forEachIndexed { idx, a ->
+                    appendLine("${idx + 1}. ${a.description} | owner: ${a.owner} | due: ${a.dueHint}")
+                }
+            }
+            appendLine("Open Issues:")
+            if (details.meeting.openIssues.isEmpty()) {
+                appendLine("- (none)")
+            } else {
+                details.meeting.openIssues.forEach { issue -> appendLine("- $issue") }
+            }
+        }
+
+        return """
+            You are editing an existing Minutes of Meeting (MoM) for "${details.meeting.title}" based on the user's instruction.
+            You MUST inspect the FULL VERBATIM SEGMENT TRANSCRIPTS below as your primary source of truth to verify, find missing action items/tasks, owners, deadlines, numbers, specs, decisions, or discussion details requested by the user.
+
+            Return ONLY valid JSON matching this exact structure (containing the COMPLETE updated MoM so nothing existing is accidentally dropped):
+            {
+              "changeSummary": "Brief 1 to 2 sentence summary of what you checked in the transcript (citing timestamps like [04:00] if relevant) and what was added or updated.",
+              "participants": ["Full updated list of participants"],
+              "agenda": ["Full updated list of agenda items"],
+              "overview": "Full updated executive overview",
+              "discussionTopics": [
+                {
+                  "topic": "Topic heading",
+                  "summary": "Concrete detailed synthesis",
+                  "outcome": "Topic conclusion or empty string"
+                }
+              ],
+              "decisions": ["Full updated list of decisions"],
+              "actionItems": [
+                {
+                  "description": "Concrete task description",
+                  "owner": "Responsible person/team or empty string",
+                  "dueHint": "Deadline/timeframe or empty string"
+                }
+              ],
+              "openIssues": ["Full updated list of open issues"]
+            }
+            $glossaryBlock
+            Strict Rules:
+            - $langInstruction
+            - CHECK TRANSCRIPTS FIRST: Verify every requested addition/correction against the verbatim transcripts below before editing.
+            - PRESERVE EXISTING CONTENT: Keep all existing accurate participants, agenda, overview, discussionTopics, decisions, actionItems, and openIssues UNLESS the user explicitly asked to revise or delete them.
+            - Do NOT invent facts unsupported by either the transcript or the user's explicit instruction. If the user asks to check the transcript for something that genuinely does not appear in the transcript, keep the existing MoM intact and clearly report that in changeSummary.
+            - Do not use em dashes in your writing.
+            - Return raw JSON only without markdown fences.
+
+            === PRIMARY SOURCE: FULL VERBATIM SEGMENT TRANSCRIPTS ===
+            ${transcriptBlock.ifBlank { "(No verbatim transcript segments available yet.)" }}
+
+            === CURRENT MoM & ACTION ITEMS ===
+            $currentMomBlock
+
+            === USER EDIT INSTRUCTION ===
+            $userInstruction
+        """.trimIndent()
+    }
+
+    fun parseAiMomEdit(rawText: String): AiMomEditPayload {
+        val cleaned = extractJsonObject(rawText)
+        return lenientJson.decodeFromString<AiMomEditPayload>(cleaned)
     }
 
     fun parseChunkExtraction(rawText: String): ChunkExtractionPayload {

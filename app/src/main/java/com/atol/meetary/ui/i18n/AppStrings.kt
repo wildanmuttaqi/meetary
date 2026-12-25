@@ -293,6 +293,44 @@ interface AppStrings {
     val projectMeetingsEmptyBody: String
     val projectMeetingsCount: (count: Int) -> String
     val projectDocumentsCount: (count: Int) -> String
+
+    // Batch selection & delete
+    val selectedCountLabel: (count: Int) -> String
+    val selectAllLabel: String
+    val deselectAllLabel: String
+    val batchDeleteMeetingsTitle: (count: Int) -> String
+    val batchDeleteMeetingsBody: String
+    val batchDeleteDocumentsTitle: (count: Int) -> String
+    val batchDeleteDocumentsBody: String
+    val batchDeleteProjectsTitle: (count: Int) -> String
+    val batchDeleteProjectsBody: String
+    val batchDeletedSnackbar: (count: Int) -> String
+
+    // Meeting location (optional)
+    val meetingLocationLabel: String
+    val meetingLocationHint: String
+    val editLocationCta: String
+
+    // AI Assistant Editor (transcript-grounded)
+    val aiEditButtonLabel: String
+    val aiEditDialogTitle: String
+    val aiEditDialogHelper: String
+    val aiEditInputPlaceholder: String
+    val aiEditQuickTasksChip: String
+    val aiEditQuickDetailsChip: String
+    val aiEditQuickDecisionsChip: String
+    val aiEditApplyCta: String
+    val aiEditApplyingLabel: String
+
+    // Meeting photos & watermark
+    val photosSectionTitle: String
+    val photosWatermarkHint: String
+    val addPhotoGalleryCta: String
+    val addPhotoCameraCta: String
+    val photosEmptyHint: String
+    val photoAddedSnackbar: String
+    val photoDeleteCta: String
+    val photoPreviewTitle: String
 }
 
 @Immutable
@@ -594,6 +632,40 @@ object IndonesianStrings : AppStrings {
     override val projectMeetingsEmptyBody = "Mulai rekam rapat baru atau impor file audio langsung untuk proyek ini."
     override val projectMeetingsCount: (count: Int) -> String = { c -> "$c rapat" }
     override val projectDocumentsCount: (count: Int) -> String = { c -> "$c dokumen" }
+
+    override val selectedCountLabel: (count: Int) -> String = { c -> "$c dipilih" }
+    override val selectAllLabel = "Pilih semua"
+    override val deselectAllLabel = "Batalkan semua pilihan"
+    override val batchDeleteMeetingsTitle: (count: Int) -> String = { c -> "Hapus $c catatan rapat?" }
+    override val batchDeleteMeetingsBody = "Ringkasan, tugas, foto dokumentasi, dan file audio untuk semua rapat terpilih akan dihapus permanen."
+    override val batchDeleteDocumentsTitle: (count: Int) -> String = { c -> "Hapus $c dokumen SOP?" }
+    override val batchDeleteDocumentsBody = "Semua breakdown dokumen dan mind map yang dipilih akan dihapus permanen."
+    override val batchDeleteProjectsTitle: (count: Int) -> String = { c -> "Hapus $c proyek terpilih?" }
+    override val batchDeleteProjectsBody = "Folder proyek terpilih dihapus, sementara rekaman rapat dan dokumen di dalamnya tetap aman sebagai item mandiri."
+    override val batchDeletedSnackbar: (count: Int) -> String = { c -> "$c item berhasil dihapus." }
+
+    override val meetingLocationLabel = "Lokasi / tempat rapat (opsional)"
+    override val meetingLocationHint = "Contoh: Ruang Meeting Lt. 3 / Google Meet"
+    override val editLocationCta = "Ubah Lokasi Rapat"
+
+    override val aiEditButtonLabel = "Edit dengan AI"
+    override val aiEditDialogTitle = "Edit MoM & Tugas dengan AI"
+    override val aiEditDialogHelper = "Tulis permintaan revisi atau tambahan. AI akan memeriksa langsung transkrip lengkap rapat sebelum memperbarui ringkasan dan daftar tugas."
+    override val aiEditInputPlaceholder = "Contoh: Di action items ada tugas Budi soal revisi UI yang terlewat, cek transkrip dan tambahkan..."
+    override val aiEditQuickTasksChip = "Cek tugas terlewat di transkrip"
+    override val aiEditQuickDetailsChip = "Lengkapi angka & spesifikasi"
+    override val aiEditQuickDecisionsChip = "Perjelas keputusan utama"
+    override val aiEditApplyCta = "Terapkan dengan AI"
+    override val aiEditApplyingLabel = "AI sedang memeriksa transkrip..."
+
+    override val photosSectionTitle = "Dokumentasi Foto"
+    override val photosWatermarkHint = "Setiap foto otomatis diberi watermark judul rapat, tempat, waktu & durasi saat ditampilkan maupun diekspor ke PDF."
+    override val addPhotoGalleryCta = "Galeri"
+    override val addPhotoCameraCta = "Kamera"
+    override val photosEmptyHint = "Tambahkan foto papan tulis, slide presentasi, atau dokumentasi rapat untuk disertakan di PDF."
+    override val photoAddedSnackbar = "Foto dokumentasi ditambahkan."
+    override val photoDeleteCta = "Hapus Foto"
+    override val photoPreviewTitle = "Pratinjau Foto Watermark"
 }
 
 @Immutable
@@ -895,6 +967,40 @@ object EnglishStrings : AppStrings {
     override val projectMeetingsEmptyBody = "Start a new recording or import audio directly into this project."
     override val projectMeetingsCount: (count: Int) -> String = { c -> if (c == 1) "1 meeting" else "$c meetings" }
     override val projectDocumentsCount: (count: Int) -> String = { c -> if (c == 1) "1 document" else "$c documents" }
+
+    override val selectedCountLabel: (count: Int) -> String = { c -> "$c selected" }
+    override val selectAllLabel = "Select all"
+    override val deselectAllLabel = "Clear selection"
+    override val batchDeleteMeetingsTitle: (count: Int) -> String = { c -> "Delete $c meetings?" }
+    override val batchDeleteMeetingsBody = "Summaries, action items, documentation photos, and audio files for the selected meetings will be permanently removed."
+    override val batchDeleteDocumentsTitle: (count: Int) -> String = { c -> "Delete $c SOP documents?" }
+    override val batchDeleteDocumentsBody = "All selected document breakdowns and mind maps will be permanently removed."
+    override val batchDeleteProjectsTitle: (count: Int) -> String = { c -> "Delete $c selected projects?" }
+    override val batchDeleteProjectsBody = "Selected project folders will be removed while their meetings and documents remain safe as standalone items."
+    override val batchDeletedSnackbar: (count: Int) -> String = { c -> "$c items deleted." }
+
+    override val meetingLocationLabel = "Meeting location / venue (optional)"
+    override val meetingLocationHint = "Example: Meeting Room 3F / Google Meet"
+    override val editLocationCta = "Edit Meeting Location"
+
+    override val aiEditButtonLabel = "Edit with AI"
+    override val aiEditDialogTitle = "Edit MoM & Tasks with AI"
+    override val aiEditDialogHelper = "Describe what to add or revise. AI checks the full meeting transcript directly before updating the summary and action items."
+    override val aiEditInputPlaceholder = "Example: Add Budi's UI revision task that was missed in action items by checking the transcript..."
+    override val aiEditQuickTasksChip = "Check missed tasks in transcript"
+    override val aiEditQuickDetailsChip = "Add missing numbers & specs"
+    override val aiEditQuickDecisionsChip = "Clarify key decisions"
+    override val aiEditApplyCta = "Apply with AI"
+    override val aiEditApplyingLabel = "AI is checking the transcript..."
+
+    override val photosSectionTitle = "Meeting Photos"
+    override val photosWatermarkHint = "Every photo automatically includes a watermark with the meeting title, location, date & duration in preview and PDF export."
+    override val addPhotoGalleryCta = "Gallery"
+    override val addPhotoCameraCta = "Camera"
+    override val photosEmptyHint = "Attach whiteboard shots, slides, or meeting photos to include them in your exported PDF."
+    override val photoAddedSnackbar = "Photo added to meeting."
+    override val photoDeleteCta = "Delete Photo"
+    override val photoPreviewTitle = "Watermarked Photo Preview"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

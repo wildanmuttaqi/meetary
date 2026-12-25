@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 sealed interface DetailUiState {
     data object Loading : DetailUiState
@@ -44,6 +45,15 @@ class DetailViewModel(
 
     private val _askError = MutableStateFlow<String?>(null)
     val askError: StateFlow<String?> = _askError.asStateFlow()
+
+    private val _isApplyingAiEdit = MutableStateFlow(false)
+    val isApplyingAiEdit: StateFlow<Boolean> = _isApplyingAiEdit.asStateFlow()
+
+    private val _aiEditError = MutableStateFlow<String?>(null)
+    val aiEditError: StateFlow<String?> = _aiEditError.asStateFlow()
+
+    private val _isSavingPhoto = MutableStateFlow(false)
+    val isSavingPhoto: StateFlow<Boolean> = _isSavingPhoto.asStateFlow()
 
     val playbackState: StateFlow<ChunkPlaybackState> = container.chunkAudioPlayer.state
 
@@ -97,6 +107,72 @@ class DetailViewModel(
     fun updateProjectTag(tag: String) {
         viewModelScope.launch {
             container.repository.updateMeetingProjectTag(meetingId, tag)
+        }
+    }
+
+    fun updateLocation(location: String) {
+        viewModelScope.launch {
+            container.repository.updateMeetingLocation(meetingId, location)
+        }
+    }
+
+    fun clearAiEditError() {
+        _aiEditError.value = null
+    }
+
+    fun applyAiEdit(instruction: String, onSuccessClose: () -> Unit) {
+        if (_isApplyingAiEdit.value || instruction.isBlank()) return
+        viewModelScope.launch {
+            _isApplyingAiEdit.value = true
+            _aiEditError.value = null
+            container.repository.applyAiEditToMeeting(meetingId, instruction)
+                .onSuccess { changeSummary ->
+                    onSuccessClose()
+                    navEventsChannel.send(DetailNavEvent.ShowMessage(changeSummary))
+                }
+                .onFailure { err ->
+                    _aiEditError.value = err.localizedMessage ?: "AI edit failed"
+                }
+            _isApplyingAiEdit.value = false
+        }
+    }
+
+    fun addPhotosFromUris(uris: List<Uri>, successMsg: String) {
+        if (uris.isEmpty() || _isSavingPhoto.value) return
+        viewModelScope.launch {
+            _isSavingPhoto.value = true
+            var added = 0
+            var lastError: String? = null
+            for (uri in uris) {
+                container.repository.addMeetingPhotoFromUri(meetingId, uri)
+                    .onSuccess { added += 1 }
+                    .onFailure { err -> lastError = err.localizedMessage }
+            }
+            if (added > 0) {
+                navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg))
+            } else if (lastError != null) {
+                navEventsChannel.send(DetailNavEvent.ShowMessage(lastError))
+            }
+            _isSavingPhoto.value = false
+        }
+    }
+
+    fun addPhotoFromCameraFile(tempFile: File, successMsg: String) {
+        if (_isSavingPhoto.value) return
+        viewModelScope.launch {
+            _isSavingPhoto.value = true
+            container.repository.addMeetingPhotoFromFile(meetingId, tempFile)
+                .onSuccess { navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg)) }
+                .onFailure { err ->
+                    navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "Photo capture failed"))
+                }
+            _isSavingPhoto.value = false
+        }
+    }
+
+    fun deletePhoto(photoId: String) {
+        viewModelScope.launch {
+            container.repository.deleteMeetingPhoto(photoId)
         }
     }
 

@@ -4,16 +4,22 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +58,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,22 +82,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.ActionItemEntity
+import com.atol.meetary.data.local.MeetingPhotoEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.ui.components.ChunkRow
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
@@ -106,11 +124,12 @@ import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     viewModel: DetailViewModel,
@@ -120,6 +139,9 @@ fun DetailScreen(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val isAsking by viewModel.isAskingQuestion.collectAsStateWithLifecycle()
     val askError by viewModel.askError.collectAsStateWithLifecycle()
+    val isApplyingAiEdit by viewModel.isApplyingAiEdit.collectAsStateWithLifecycle()
+    val aiEditError by viewModel.aiEditError.collectAsStateWithLifecycle()
+    val isSavingPhoto by viewModel.isSavingPhoto.collectAsStateWithLifecycle()
 
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
@@ -131,8 +153,10 @@ fun DetailScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showLocationDialog by remember { mutableStateOf(false) }
     var showProjectTagDialog by remember { mutableStateOf(false) }
     var showTemplateDialog by remember { mutableStateOf(false) }
+    var showAiEditDialog by remember { mutableStateOf(false) }
     var showEditOverviewDialog by remember { mutableStateOf(false) }
     var showEditDecisionsDialog by remember { mutableStateOf(false) }
     var showEditParticipantsDialog by remember { mutableStateOf(false) }
@@ -140,8 +164,12 @@ fun DetailScreen(
     var showEditOpenIssuesDialog by remember { mutableStateOf(false) }
     var showAddActionDialog by remember { mutableStateOf(false) }
     var reminderTarget by remember { mutableStateOf<ActionItemEntity?>(null) }
+    var previewPhoto by remember { mutableStateOf<MeetingPhotoEntity?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
     var renameDraft by remember { mutableStateOf("") }
+    var locationDraft by remember { mutableStateOf("") }
+    var aiEditInstructionDraft by remember { mutableStateOf("") }
     var tagDraft by remember { mutableStateOf("") }
     var overviewDraft by remember { mutableStateOf("") }
     var decisionsDraft by remember { mutableStateOf("") }
@@ -169,6 +197,38 @@ fun DetailScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.exportPdf(uri, strings.exportedSnackbar)
+        }
+    }
+
+    val photoGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPhotosFromUris(uris, strings.photoAddedSnackbar)
+        }
+    }
+
+    val takePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null) {
+            viewModel.addPhotoFromCameraFile(file, strings.photoAddedSnackbar)
+        } else if (file != null) {
+            runCatching { file.delete() }
+        }
+    }
+
+    fun launchCameraCapture() {
+        runCatching {
+            val (file, uri) = PhotoWatermarkManager.createTempCameraCapture(context)
+            pendingCameraFile = file
+            takePhotoLauncher.launch(uri)
+        }.onFailure { err ->
+            scope.launch {
+                snackbarHostState.showSnackbar(err.localizedMessage ?: "Kamera tidak tersedia")
+            }
         }
     }
 
@@ -253,6 +313,193 @@ fun DetailScreen(
                 }
             }
         )
+    }
+
+    if (showLocationDialog && readyDetails != null) {
+        AlertDialog(
+            onDismissRequest = { showLocationDialog = false },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(text = strings.editLocationCta) },
+            text = {
+                OutlinedTextField(
+                    value = locationDraft,
+                    onValueChange = { locationDraft = it },
+                    placeholder = { Text(text = strings.meetingLocationHint) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = LucideIcons.MapPin,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateLocation(locationDraft)
+                        showLocationDialog = false
+                    }
+                ) {
+                    Text(text = strings.saveLabel, color = colors.terracotta)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationDialog = false }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
+    if (showAiEditDialog && readyDetails != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isApplyingAiEdit) {
+                    viewModel.clearAiEditError()
+                    showAiEditDialog = false
+                }
+            },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.Sparkles,
+                        contentDescription = null,
+                        tint = colors.terracotta,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(text = strings.aiEditDialogTitle)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.aiEditDialogHelper,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            strings.aiEditQuickTasksChip,
+                            strings.aiEditQuickDetailsChip,
+                            strings.aiEditQuickDecisionsChip
+                        ).forEach { chipPrompt ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    aiEditInstructionDraft = chipPrompt
+                                    viewModel.clearAiEditError()
+                                },
+                                label = { Text(text = chipPrompt, style = MaterialTheme.typography.labelSmall) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colors.paper,
+                                    labelColor = colors.ink
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = aiEditInstructionDraft,
+                        onValueChange = {
+                            aiEditInstructionDraft = it
+                            if (aiEditError != null) viewModel.clearAiEditError()
+                        },
+                        placeholder = { Text(text = strings.aiEditInputPlaceholder) },
+                        minLines = 3,
+                        maxLines = 6,
+                        enabled = !isApplyingAiEdit,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (isApplyingAiEdit) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.terracotta
+                            )
+                            Text(
+                                text = strings.aiEditApplyingLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.slateInk
+                            )
+                        }
+                    }
+                    aiEditError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.applyAiEdit(aiEditInstructionDraft) {
+                            aiEditInstructionDraft = ""
+                            showAiEditDialog = false
+                        }
+                    },
+                    enabled = !isApplyingAiEdit && aiEditInstructionDraft.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    )
+                ) {
+                    Text(text = strings.aiEditApplyCta)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearAiEditError()
+                        showAiEditDialog = false
+                    },
+                    enabled = !isApplyingAiEdit
+                ) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
+    previewPhoto?.let { photo ->
+        if (readyDetails != null) {
+            WatermarkedPhotoPreviewDialog(
+                photo = photo,
+                meetingTitle = readyDetails.meeting.title,
+                location = readyDetails.meeting.location,
+                createdAtMillis = readyDetails.meeting.createdAtMillis,
+                durationMillis = readyDetails.meeting.durationMillis,
+                onDismiss = { previewPhoto = null },
+                onDelete = {
+                    viewModel.deletePhoto(photo.id)
+                    previewPhoto = null
+                }
+            )
+        }
     }
 
     if (showProjectTagDialog && readyDetails != null) {
@@ -653,11 +900,27 @@ fun DetailScreen(
                                     containerColor = colors.sheet
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text(strings.aiEditButtonLabel, color = colors.terracotta) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.clearAiEditError()
+                                            showAiEditDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(strings.renameMeetingCta, color = colors.ink) },
                                         onClick = {
                                             showOverflowMenu = false
                                             renameDraft = readyDetails.meeting.title
                                             showRenameDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.editLocationCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            locationDraft = readyDetails.meeting.location
+                                            showLocationDialog = true
                                         }
                                     )
                                     DropdownMenuItem(
@@ -822,8 +1085,30 @@ fun DetailScreen(
                                 color = colors.ink,
                                 modifier = Modifier.semantics { heading() }
                             )
+                            if (meeting.location.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.MapPin,
+                                        contentDescription = null,
+                                        tint = colors.terracotta,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = meeting.location,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.inkMuted
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 ModernPillBadge(
                                     text = strings.templateName(meeting.template),
                                     textColor = colors.slateInk,
@@ -916,6 +1201,63 @@ fun DetailScreen(
                                                 onAction = viewModel::retryAllFailed,
                                                 modifier = Modifier.padding(bottom = 16.dp)
                                             )
+                                        }
+                                    }
+
+                                    item(key = "ai_edit_toolbar") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.clearAiEditError()
+                                                    showAiEditDialog = true
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.45f)),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = LucideIcons.Sparkles,
+                                                    contentDescription = null,
+                                                    tint = colors.terracotta,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = strings.aiEditButtonLabel,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = colors.terracotta
+                                                )
+                                            }
+                                            if (meeting.location.isBlank()) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        locationDraft = meeting.location
+                                                        showLocationDialog = true
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, colors.rule),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = LucideIcons.MapPin,
+                                                        contentDescription = null,
+                                                        tint = colors.inkMuted,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = strings.editLocationCta,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.ink
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -1318,6 +1660,105 @@ fun DetailScreen(
                                             }
                                         }
                                     }
+
+                                    item(key = "meeting_photos_section") {
+                                        val sortedPhotos = remember(details.photos) {
+                                            details.photos.sortedBy { it.createdAtMillis }
+                                        }
+                                        Spacer(modifier = Modifier.height(18.dp))
+                                        NotebookRule()
+                                        Spacer(modifier = Modifier.height(18.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (sortedPhotos.isEmpty()) {
+                                                    strings.photosSectionTitle
+                                                } else {
+                                                    "${strings.photosSectionTitle} (${sortedPhotos.size})"
+                                                },
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                color = colors.ink,
+                                                modifier = Modifier.semantics { heading() }
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                OutlinedButton(
+                                                    onClick = { photoGalleryLauncher.launch(arrayOf("image/*")) },
+                                                    enabled = !isSavingPhoto,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, colors.rule),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = LucideIcons.Image,
+                                                        contentDescription = null,
+                                                        tint = colors.ink,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = strings.addPhotoGalleryCta,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.ink
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = ::launchCameraCapture,
+                                                    enabled = !isSavingPhoto,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, colors.rule),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = LucideIcons.Camera,
+                                                        contentDescription = null,
+                                                        tint = colors.ink,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = strings.addPhotoCameraCta,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.ink
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = if (sortedPhotos.isEmpty()) strings.photosEmptyHint else strings.photosWatermarkHint,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.inkMuted
+                                        )
+                                        if (isSavingPhoto) {
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = colors.terracotta
+                                            )
+                                        }
+                                        if (sortedPhotos.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            LazyRow(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                items(sortedPhotos, key = { it.id }) { photo ->
+                                                    WatermarkedPhotoThumbnail(
+                                                        photo = photo,
+                                                        meetingTitle = meeting.title,
+                                                        location = meeting.location,
+                                                        createdAtMillis = meeting.createdAtMillis,
+                                                        durationMillis = meeting.durationMillis,
+                                                        onClick = { previewPhoto = photo }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(18.dp))
+                                    }
                                 }
                             }
 
@@ -1686,3 +2127,168 @@ private fun sanitizeFileName(raw: String): String =
         .trim('-')
         .ifBlank { "meetary-summary" }
         .take(48)
+
+@Composable
+private fun WatermarkedPhotoThumbnail(
+    photo: MeetingPhotoEntity,
+    meetingTitle: String,
+    location: String,
+    createdAtMillis: Long,
+    durationMillis: Long,
+    onClick: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = photo.filePath,
+        key2 = "$meetingTitle|$location|$createdAtMillis|$durationMillis"
+    ) {
+        value = withContext(Dispatchers.IO) {
+            PhotoWatermarkManager.renderWatermarkedBitmap(
+                sourceFile = File(photo.filePath),
+                title = meetingTitle,
+                location = location,
+                createdAtMillis = createdAtMillis,
+                durationMillis = durationMillis,
+                maxDimension = 640
+            )
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .width(196.dp)
+            .height(132.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.sheetTinted,
+        border = BorderStroke(1.dp, colors.rule)
+    ) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = meetingTitle,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.inkMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatermarkedPhotoPreviewDialog(
+    photo: MeetingPhotoEntity,
+    meetingTitle: String,
+    location: String,
+    createdAtMillis: Long,
+    durationMillis: Long,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = photo.filePath,
+        key2 = "preview|$meetingTitle|$location|$createdAtMillis|$durationMillis"
+    ) {
+        value = withContext(Dispatchers.IO) {
+            PhotoWatermarkManager.renderWatermarkedBitmap(
+                sourceFile = File(photo.filePath),
+                title = meetingTitle,
+                location = location,
+                createdAtMillis = createdAtMillis,
+                durationMillis = durationMillis,
+                maxDimension = 1440
+            )
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.sheet,
+            border = BorderStroke(1.dp, colors.rule)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.photoPreviewTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.ink
+                    )
+                    ModernTonalIconButton(
+                        icon = LucideIcons.X,
+                        contentDescription = strings.cancelLabel,
+                        onClick = onDismiss
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(4f / 3f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val loaded = bitmap
+                    if (loaded != null) {
+                        Image(
+                            bitmap = loaded.asImageBitmap(),
+                            contentDescription = meetingTitle,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = colors.terracotta
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = LucideIcons.Trash2,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = strings.photoDeleteCta, color = colors.error)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(text = strings.cancelLabel, color = colors.inkMuted)
+                    }
+                }
+            }
+        }
+    }
+}

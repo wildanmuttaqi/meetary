@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ActionItemEntity::class,
         MeetingBookmarkEntity::class,
         MeetingQaEntity::class,
+        MeetingPhotoEntity::class,
         TokenUsageEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(MeetaryConverters::class)
@@ -131,6 +132,25 @@ abstract class MeetaryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE meetings ADD COLUMN location TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS meeting_photos (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        meetingId TEXT NOT NULL,
+                        filePath TEXT NOT NULL,
+                        caption TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        FOREIGN KEY(meetingId) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_meeting_photos_meetingId ON meeting_photos(meetingId)")
+            }
+        }
+
         fun getInstance(context: Context): MeetaryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -138,7 +158,7 @@ abstract class MeetaryDatabase : RoomDatabase() {
                     MeetaryDatabase::class.java,
                     "meetary.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { instance = it }

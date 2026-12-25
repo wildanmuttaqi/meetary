@@ -1,9 +1,11 @@
 package com.atol.meetary.export
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -13,6 +15,7 @@ import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.data.repository.SummaryMarkdownFormatter
+import com.atol.meetary.media.PhotoWatermarkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -190,6 +193,9 @@ object EditorialExporter {
             title = details.meeting.title
         )
 
+        if (details.meeting.location.isNotBlank()) {
+            writer.drawMutedLine("Lokasi / Tempat: ${details.meeting.location}")
+        }
         if (details.meeting.participants.isNotEmpty()) {
             writer.drawMutedLine("Peserta / Participants: ${details.meeting.participants.joinToString(", ")}")
         }
@@ -247,6 +253,30 @@ object EditorialExporter {
             details.bookmarks.sortedBy { it.offsetMillis }.forEach { bm ->
                 val ts = MeetingRepository.formatTimestamp(bm.offsetMillis)
                 writer.drawNumberedItem(ts, bm.note.ifBlank { "Marked moment" }, prefixWidth = 46f)
+            }
+        }
+
+        if (details.photos.isNotEmpty()) {
+            writer.drawDivider()
+            writer.drawSectionHeading("Dokumentasi Foto Rapat / Meeting Photos")
+            details.photos.sortedBy { it.createdAtMillis }.forEachIndexed { idx, photo ->
+                val file = File(photo.filePath)
+                val watermarked = PhotoWatermarkManager.renderWatermarkedBitmap(
+                    sourceFile = file,
+                    title = details.meeting.title,
+                    location = details.meeting.location,
+                    createdAtMillis = details.meeting.createdAtMillis,
+                    durationMillis = details.meeting.durationMillis,
+                    maxDimension = 1400
+                )
+                if (watermarked != null) {
+                    try {
+                        val label = photo.caption.ifBlank { "Foto Dokumentasi #${idx + 1}" }
+                        writer.drawWatermarkedPhoto(watermarked, label)
+                    } finally {
+                        watermarked.recycle()
+                    }
+                }
             }
         }
 
@@ -440,6 +470,39 @@ private class EditorialPdfWriter(private val document: PdfDocument) {
 
     fun addSpacing(px: Float) {
         cursorY += px
+    }
+
+    fun drawWatermarkedPhoto(bitmap: Bitmap, caption: String) {
+        val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
+        val maxImgHeight = 305f
+        var drawW = maxWidth
+        var drawH = drawW / aspect
+        if (drawH > maxImgHeight) {
+            drawH = maxImgHeight
+            drawW = (drawH * aspect).coerceAtMost(maxWidth)
+        }
+        val captionHeight = if (caption.isNotBlank()) 20f else 8f
+        ensureSpace(drawH + captionHeight + 16f)
+
+        val left = marginX + ((maxWidth - drawW) / 2f)
+        val top = cursorY
+        val destRect = RectF(left, top, left + drawW, top + drawH)
+        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(bitmap, null, destRect, imgPaint)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#DBD3C6")
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        canvas.drawRect(destRect, borderPaint)
+
+        cursorY += drawH + 14f
+        if (caption.isNotBlank()) {
+            drawWrappedLines(caption, mutedPaint, marginX, maxWidth, 14f)
+            cursorY += 8f
+        } else {
+            cursorY += 8f
+        }
     }
 
     fun finish() {

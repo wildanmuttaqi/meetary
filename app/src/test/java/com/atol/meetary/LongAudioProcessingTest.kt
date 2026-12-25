@@ -1,5 +1,6 @@
 package com.atol.meetary
 
+import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.AppLanguage
 import com.atol.meetary.data.local.AudioChunkEntity
 import com.atol.meetary.data.local.MeetingEntity
@@ -7,6 +8,7 @@ import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.repository.MeetingRepository
+import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.recording.AudioImportChunker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,5 +131,93 @@ class LongAudioProcessingTest {
         assertTrue(AudioImportChunker.isVideoMimeOrExtension("video/mp4", "mp4"))
         assertTrue(AudioImportChunker.isVideoMimeOrExtension("video/x-matroska", "mkv"))
         assertFalse(AudioImportChunker.isVideoMimeOrExtension("audio/mpeg", "mp3"))
+    }
+
+    @Test
+    fun aiEditPrompt_includesVerbatimTranscriptCurrentMomAndUserInstruction() {
+        val meeting = MeetingEntity(
+            id = "m2",
+            title = "Review Sprint 12",
+            location = "Ruang Meeting Lt. 3",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L,
+            overview = "Membahas progres sprint."
+        )
+        val chunk = AudioChunkEntity(
+            id = "c2",
+            meetingId = "m2",
+            sequenceIndex = 2,
+            filePath = "/tmp/c2.wav",
+            startOffsetMillis = 240_000L,
+            durationMillis = 120_000L,
+            fileSizeBytes = 1000L,
+            extractedJson = """{"transcript":"Budi tolong revisi desain halaman checkout sebelum Jumat sore ya.","summaryNotes":"Diskusi revisi checkout."}""",
+            updatedAtMillis = 2000L
+        )
+        val existingAction = ActionItemEntity(
+            id = "a1",
+            meetingId = "m2",
+            description = "Deploy staging API",
+            owner = "Rina",
+            dueHint = "Kamis",
+            sortOrder = 0
+        )
+        val prompt = GeminiPrompts.buildAiEditMeetingPrompt(
+            details = MeetingWithDetails(
+                meeting = meeting,
+                chunks = listOf(chunk),
+                actionItems = listOf(existingAction)
+            ),
+            userInstruction = "Tambahkan tugas Budi revisi UI yang terlewat",
+            summaryLanguage = SummaryLanguage.ID,
+            appLanguage = AppLanguage.ID
+        )
+        assertTrue(prompt.contains("PRIMARY SOURCE: FULL VERBATIM SEGMENT TRANSCRIPTS"))
+        assertTrue(prompt.contains("Budi tolong revisi desain halaman checkout sebelum Jumat sore"))
+        assertTrue(prompt.contains("Deploy staging API"))
+        assertTrue(prompt.contains("Ruang Meeting Lt. 3"))
+        assertTrue(prompt.contains("Tambahkan tugas Budi revisi UI yang terlewat"))
+    }
+
+    @Test
+    fun aiEditParser_extractsChangeSummaryAndActionItems() {
+        val raw = """
+            ```json
+            {
+              "changeSummary": "Menambahkan tugas Budi revisi desain checkout dari segmen [04:00].",
+              "participants": ["Budi", "Rina"],
+              "agenda": ["Review Sprint"],
+              "overview": "Ringkasan diperbarui.",
+              "discussionTopics": [],
+              "decisions": ["Rilis Jumat"],
+              "actionItems": [
+                {"description": "Deploy staging API", "owner": "Rina", "dueHint": "Kamis"},
+                {"description": "Revisi desain halaman checkout", "owner": "Budi", "dueHint": "Jumat sore"}
+              ],
+              "openIssues": []
+            }
+            ```
+        """.trimIndent()
+        val parsed = GeminiPrompts.parseAiMomEdit(raw)
+        assertTrue(parsed.changeSummary.contains("[04:00]"))
+        assertEquals(2, parsed.actionItems.size)
+        assertEquals("Budi", parsed.actionItems[1].owner)
+    }
+
+    @Test
+    fun watermarkMetadataLine_handlesOptionalLocationAndDuration() {
+        val withLocation = PhotoWatermarkManager.formatWatermarkMetadataLine(
+            location = "Ruang Rapat B",
+            timestampText = "25 Des 2026, 20:27",
+            durationText = "23:23"
+        )
+        assertEquals("Ruang Rapat B  ·  25 Des 2026, 20:27  ·  Durasi 23:23", withLocation)
+
+        val withoutLocation = PhotoWatermarkManager.formatWatermarkMetadataLine(
+            location = "   ",
+            timestampText = "25 Des 2026, 20:27",
+            durationText = "08:15"
+        )
+        assertEquals("25 Des 2026, 20:27  ·  Durasi 08:15", withoutLocation)
     }
 }

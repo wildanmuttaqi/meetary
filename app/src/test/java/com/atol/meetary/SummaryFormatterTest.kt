@@ -3,6 +3,7 @@ package com.atol.meetary
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.DiscussionTopic
 import com.atol.meetary.data.local.MeetingEntity
+import com.atol.meetary.data.local.MeetingPhotoEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.repository.MeetingRepository
@@ -48,7 +49,8 @@ class SummaryFormatterTest {
                 )
             ),
             decisions = listOf("Gunakan endpoint v2 mulai Senin"),
-            openIssues = listOf("Menunggu konfirmasi batas rate limit mitra")
+            openIssues = listOf("Menunggu konfirmasi batas rate limit mitra"),
+            location = "Ruang Rapat Anggrek Lt. 2"
         )
         val items = listOf(
             ActionItemEntity(
@@ -68,10 +70,22 @@ class SummaryFormatterTest {
                 sortOrder = 1
             )
         )
+        val photos = listOf(
+            MeetingPhotoEntity(
+                id = "p1",
+                meetingId = "m1",
+                filePath = "/tmp/p1.jpg",
+                createdAtMillis = 1_700_000_050_000L
+            )
+        )
 
-        val md = SummaryMarkdownFormatter.format(MeetingWithDetails(meeting, emptyList(), items))
+        val md = SummaryMarkdownFormatter.format(
+            MeetingWithDetails(meeting = meeting, chunks = emptyList(), actionItems = items, photos = photos)
+        )
 
         assertTrue(md.contains("# MoM: Sinkronisasi Mobile"))
+        assertTrue(md.contains("Lokasi / Tempat:** Ruang Rapat Anggrek Lt. 2"))
+        assertTrue(md.contains("Dokumentasi Foto:** 1 foto"))
         assertTrue(md.contains("Rina, Budi"))
         assertTrue(md.contains("## Agenda"))
         assertTrue(md.contains("### 1. Webhook Staging"))

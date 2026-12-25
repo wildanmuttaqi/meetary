@@ -453,4 +453,116 @@ object LucideIcons {
             }
         }
     }
+
+    // map-pin (Meeting location)
+    val MapPin: ImageVector by lazy {
+        lucide("MapPin") {
+            strokePath {
+                moveTo(20f, 10f)
+                curveTo(20f, 14.993f, 14.461f, 20.193f, 12.601f, 21.799f)
+                arcTo(1f, 1f, 0f, false, true, 11.399f, 21.799f)
+                curveTo(9.539f, 20.193f, 4f, 14.993f, 4f, 10f)
+                arcTo(8f, 8f, 0f, false, true, 20f, 10f)
+                close()
+                moveTo(15f, 10f)
+                arcTo(3f, 3f, 0f, true, true, 9f, 10f)
+                arcTo(3f, 3f, 0f, true, true, 15f, 10f)
+            }
+        }
+    }
+
+    // camera (Take meeting photo)
+    val Camera: ImageVector by lazy {
+        lucide("Camera") {
+            strokePath {
+                moveTo(14.5f, 4f); horizontalLineTo(9.5f)
+                lineTo(7f, 7f); horizontalLineTo(4f)
+                arcTo(2f, 2f, 0f, false, false, 2f, 9f)
+                verticalLineTo(18f)
+                arcTo(2f, 2f, 0f, false, false, 4f, 20f)
+                horizontalLineTo(20f)
+                arcTo(2f, 2f, 0f, false, false, 22f, 18f)
+                verticalLineTo(9f)
+                arcTo(2f, 2f, 0f, false, false, 20f, 7f)
+                horizontalLineTo(17f)
+                close()
+                moveTo(15f, 13f)
+                arcTo(3f, 3f, 0f, true, true, 9f, 13f)
+                arcTo(3f, 3f, 0f, true, true, 15f, 13f)
+            }
+        }
+    }
+
+    // image (Upload photo from gallery)
+    val Image: ImageVector by lazy {
+        lucide("Image") {
+            strokePath {
+                moveTo(5f, 3f); horizontalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 21f, 5f)
+                verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 19f, 21f)
+                horizontalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+                verticalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 5f, 3f)
+                close()
+                moveTo(11f, 9f)
+                arcTo(2f, 2f, 0f, true, true, 7f, 9f)
+                arcTo(2f, 2f, 0f, true, true, 11f, 9f)
+                moveTo(21f, 15f)
+                lineTo(17.914f, 11.914f)
+                arcTo(2f, 2f, 0f, false, false, 15.086f, 11.914f)
+                lineTo(6f, 21f)
+            }
+        }
+    }
+
+    // sparkles (AI Edit Assistant)
+    val Sparkles: ImageVector by lazy {
+        lucide("Sparkles") {
+            strokePath {
+                moveTo(12f, 3f)
+                lineTo(13.8f, 8.2f)
+                lineTo(19f, 10f)
+                lineTo(13.8f, 11.8f)
+                lineTo(12f, 17f)
+                lineTo(10.2f, 11.8f)
+                lineTo(5f, 10f)
+                lineTo(10.2f, 8.2f)
+                close()
+                moveTo(19f, 3f); verticalLineTo(7f)
+                moveTo(17f, 5f); horizontalLineTo(21f)
+                moveTo(5f, 17f); verticalLineTo(21f)
+                moveTo(3f, 19f); horizontalLineTo(7f)
+            }
+        }
+    }
+
+    // check-square (Select all)
+    val CheckSquare: ImageVector by lazy {
+        lucide("CheckSquare") {
+            strokePath {
+                moveTo(5f, 3f); horizontalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 21f, 5f)
+                verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 19f, 21f)
+                horizontalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+                verticalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 5f, 3f)
+                close()
+                moveTo(9f, 12f); lineTo(11f, 14f); lineTo(15f, 10f)
+            }
+        }
+    }
+
+    // x (Close / Cancel selection)
+    val X: ImageVector by lazy {
+        lucide("X") {
+            strokePath {
+                moveTo(18f, 6f); lineTo(6f, 18f)
+                moveTo(6f, 6f); lineTo(18f, 18f)
+            }
+        }
+    }
 }

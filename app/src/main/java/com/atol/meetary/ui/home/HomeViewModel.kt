@@ -92,6 +92,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 item.meeting.title.lowercase().contains(normalized) ||
                 item.meeting.overview.lowercase().contains(normalized) ||
                 item.meeting.projectTag.lowercase().contains(normalized) ||
+                item.meeting.location.lowercase().contains(normalized) ||
                 item.meeting.decisions.any { it.lowercase().contains(normalized) }
             tagMatch && queryMatch
         }
@@ -189,6 +190,30 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val created = container.repository.createProject(name, description)
             eventsChannel.send(HomeNavEvent.OpenProject(created.id))
+        }
+    }
+
+    fun deleteMeetingsBatch(ids: Set<String>, deletedMessage: String) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.deleteMeetings(ids)
+            eventsChannel.send(HomeNavEvent.ShowMessage(deletedMessage))
+        }
+    }
+
+    fun deleteDocumentsBatch(ids: Set<String>, deletedMessage: String) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.deleteDocumentBreakdowns(ids)
+            eventsChannel.send(HomeNavEvent.ShowMessage(deletedMessage))
+        }
+    }
+
+    fun deleteProjectsBatch(ids: Set<String>, deletedMessage: String) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.deleteProjects(ids)
+            eventsChannel.send(HomeNavEvent.ShowMessage(deletedMessage))
         }
     }
 

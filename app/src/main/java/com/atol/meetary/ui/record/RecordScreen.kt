@@ -342,6 +342,43 @@ fun RecordScreen(
                                 )
                             )
 
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = strings.meetingLocationLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.ink
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = state.draftLocation,
+                                onValueChange = viewModel::onDraftLocationChanged,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = {
+                                    Text(
+                                        text = strings.meetingLocationHint,
+                                        color = colors.inkMuted
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = LucideIcons.MapPin,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = colors.paper,
+                                    unfocusedContainerColor = colors.paper,
+                                    focusedBorderColor = colors.slateInk,
+                                    unfocusedBorderColor = colors.rule,
+                                    focusedTextColor = colors.ink,
+                                    unfocusedTextColor = colors.ink
+                                )
+                            )
+
                             if (state.projects.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(

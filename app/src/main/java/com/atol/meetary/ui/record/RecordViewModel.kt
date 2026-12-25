@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 
 data class RecordUiState(
     val draftTitle: String = "",
+    val draftLocation: String = "",
     val draftProjectTag: String = "",
     val selectedProjectId: String? = null,
     val projects: List<ProjectListItem> = emptyList(),
@@ -45,6 +46,7 @@ class RecordViewModel(
 ) : ViewModel() {
 
     private val draftTitle = MutableStateFlow("")
+    private val draftLocation = MutableStateFlow("")
     private val draftProjectTag = MutableStateFlow("")
     private val selectedProjectId = MutableStateFlow(initialProjectId)
     private val selectedTemplate = MutableStateFlow<MeetingTemplate?>(null)
@@ -62,13 +64,12 @@ class RecordViewModel(
     }
 
     private val draftFlow = combine(
-        draftTitle,
-        draftProjectTag,
+        combine(draftTitle, draftLocation, draftProjectTag) { t, loc, tag -> Triple(t, loc, tag) },
         selectedProjectId,
         selectedTemplate,
         container.repository.observeProjects()
-    ) { t, tag, projId, tmpl, projects ->
-        RecordDraftSnapshot(t, tag, projId, tmpl, projects)
+    ) { (t, loc, tag), projId, tmpl, projects ->
+        RecordDraftSnapshot(t, loc, tag, projId, tmpl, projects)
     }
 
     val uiState: StateFlow<RecordUiState> = combine(
@@ -80,6 +81,7 @@ class RecordViewModel(
     ) { draft, session, chunks, bookmarks, (settings, hasKey) ->
         RecordUiState(
             draftTitle = draft.title,
+            draftLocation = draft.location,
             draftProjectTag = draft.tag,
             selectedProjectId = draft.projectId,
             projects = draft.projects,
@@ -112,6 +114,10 @@ class RecordViewModel(
         draftTitle.value = value
     }
 
+    fun onDraftLocationChanged(value: String) {
+        draftLocation.value = value
+    }
+
     fun onDraftProjectTagChanged(value: String) {
         draftProjectTag.value = value
     }
@@ -131,7 +137,8 @@ class RecordViewModel(
             title = state.draftTitle,
             projectTag = state.draftProjectTag,
             template = state.selectedTemplate,
-            projectId = state.selectedProjectId
+            projectId = state.selectedProjectId,
+            location = state.draftLocation
         )
     }
 
@@ -160,6 +167,7 @@ class RecordViewModel(
 
     private data class RecordDraftSnapshot(
         val title: String,
+        val location: String,
         val tag: String,
         val projectId: String?,
         val template: MeetingTemplate?,

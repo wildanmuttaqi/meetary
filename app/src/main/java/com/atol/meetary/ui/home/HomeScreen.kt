@@ -3,6 +3,7 @@ package com.atol.meetary.ui.home
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -97,6 +98,8 @@ import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
+import com.atol.meetary.ui.components.SelectionCheckBadge
+import com.atol.meetary.ui.components.SelectionTopAppBar
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.projects.DocumentBreakdownRow
 import com.atol.meetary.ui.projects.PasteDocumentDialog
@@ -125,6 +128,8 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showCreateProjectDialog by remember { mutableStateOf(false) }
     var showPasteDocDialog by remember { mutableStateOf(false) }
     var projectNameDraft by remember { mutableStateOf("") }
@@ -132,6 +137,27 @@ fun HomeScreen(
     var pasteTitleDraft by remember { mutableStateOf("") }
     var pasteBodyDraft by remember { mutableStateOf("") }
     var askedNotifOnce by rememberSaveable { mutableStateOf(false) }
+
+    val inSelectionMode = selectedIds.isNotEmpty()
+
+    BackHandler(enabled = inSelectionMode) {
+        selectedIds = emptySet()
+    }
+
+    LaunchedEffect(activeTab) {
+        selectedIds = emptySet()
+    }
+
+    fun toggleSelection(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    val currentTabAllIds = when (activeTab) {
+        0 -> state.filteredMeetings.map { it.meeting.id }
+        1 -> state.documents.map { it.id }
+        else -> state.projects.map { it.project.id }
+    }
+    val allSelectedInTab = currentTabAllIds.isNotEmpty() && currentTabAllIds.all { it in selectedIds }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -177,6 +203,46 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showBatchDeleteDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        val (dialogTitle, dialogBody) = when (activeTab) {
+            0 -> strings.batchDeleteMeetingsTitle(count) to strings.batchDeleteMeetingsBody
+            1 -> strings.batchDeleteDocumentsTitle(count) to strings.batchDeleteDocumentsBody
+            else -> strings.batchDeleteProjectsTitle(count) to strings.batchDeleteProjectsBody
+        }
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteDialog = false },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkMuted,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(text = dialogTitle) },
+            text = { Text(text = dialogBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val targets = selectedIds
+                        val msg = strings.batchDeletedSnackbar(targets.size)
+                        selectedIds = emptySet()
+                        showBatchDeleteDialog = false
+                        when (activeTab) {
+                            0 -> viewModel.deleteMeetingsBatch(targets, msg)
+                            1 -> viewModel.deleteDocumentsBatch(targets, msg)
+                            else -> viewModel.deleteProjectsBatch(targets, msg)
+                        }
+                    }
+                ) {
+                    Text(text = strings.confirmDeleteLabel, color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteDialog = false }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
     }
 
     if (showCreateProjectDialog) {
@@ -259,49 +325,61 @@ fun HomeScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { MeetaryMastheadTitle() },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.paper,
-                    titleContentColor = colors.ink
-                ),
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 14.dp)
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (state.openTasksCount > 0) {
-                                    Badge(
-                                        containerColor = colors.terracotta,
-                                        contentColor = colors.onTerracotta
-                                    ) {
-                                        Text(text = state.openTasksCount.coerceAtMost(99).toString())
+            if (inSelectionMode) {
+                SelectionTopAppBar(
+                    selectedCount = selectedIds.size,
+                    allSelected = allSelectedInTab,
+                    onClose = { selectedIds = emptySet() },
+                    onToggleSelectAll = {
+                        selectedIds = if (allSelectedInTab) emptySet() else currentTabAllIds.toSet()
+                    },
+                    onDelete = { showBatchDeleteDialog = true }
+                )
+            } else {
+                TopAppBar(
+                    title = { MeetaryMastheadTitle() },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.paper,
+                        titleContentColor = colors.ink
+                    ),
+                    actions = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 14.dp)
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (state.openTasksCount > 0) {
+                                        Badge(
+                                            containerColor = colors.terracotta,
+                                            contentColor = colors.onTerracotta
+                                        ) {
+                                            Text(text = state.openTasksCount.coerceAtMost(99).toString())
+                                        }
                                     }
                                 }
+                            ) {
+                                ModernTonalIconButton(
+                                    icon = LucideIcons.ListChecks,
+                                    contentDescription = strings.openTasksLabel,
+                                    onClick = onOpenTasks
+                                )
                             }
-                        ) {
                             ModernTonalIconButton(
-                                icon = LucideIcons.ListChecks,
-                                contentDescription = strings.openTasksLabel,
-                                onClick = onOpenTasks
+                                icon = if (colors.isDark) LucideIcons.Sun else LucideIcons.Moon,
+                                contentDescription = strings.toggleThemeLabel,
+                                onClick = { viewModel.toggleLightDark(colors.isDark) }
+                            )
+                            ModernTonalIconButton(
+                                icon = LucideIcons.SlidersHorizontal,
+                                contentDescription = strings.settingsLabel,
+                                onClick = onOpenSettings
                             )
                         }
-                        ModernTonalIconButton(
-                            icon = if (colors.isDark) LucideIcons.Sun else LucideIcons.Moon,
-                            contentDescription = strings.toggleThemeLabel,
-                            onClick = { viewModel.toggleLightDark(colors.isDark) }
-                        )
-                        ModernTonalIconButton(
-                            icon = LucideIcons.SlidersHorizontal,
-                            contentDescription = strings.settingsLabel,
-                            onClick = onOpenSettings
-                        )
                     }
-                }
-            )
+                )
+            }
         },
         bottomBar = {
             FloatingBottomNavDock(
@@ -489,9 +567,19 @@ fun HomeScreen(
 
                                 else -> {
                                     items(state.filteredMeetings, key = { it.meeting.id }) { item ->
+                                        val isSelected = item.meeting.id in selectedIds
                                         MeetingArchiveRow(
                                             item = item,
-                                            onClick = { onOpenMeeting(item.meeting.id) }
+                                            selectionMode = inSelectionMode,
+                                            selected = isSelected,
+                                            onClick = {
+                                                if (inSelectionMode) {
+                                                    toggleSelection(item.meeting.id)
+                                                } else {
+                                                    onOpenMeeting(item.meeting.id)
+                                                }
+                                            },
+                                            onLongClick = { toggleSelection(item.meeting.id) }
                                         )
                                     }
                                 }
@@ -619,10 +707,20 @@ fun HomeScreen(
                                 }
                             } else {
                                 items(state.documents, key = { it.id }) { doc ->
+                                    val isSelected = doc.id in selectedIds
                                     DocumentBreakdownRow(
                                         doc = doc,
                                         projectName = doc.projectId?.let { projectNamesById[it] },
-                                        onClick = { onOpenDocument(doc.id) }
+                                        selectionMode = inSelectionMode,
+                                        selected = isSelected,
+                                        onClick = {
+                                            if (inSelectionMode) {
+                                                toggleSelection(doc.id)
+                                            } else {
+                                                onOpenDocument(doc.id)
+                                            }
+                                        },
+                                        onLongClick = { toggleSelection(doc.id) }
                                     )
                                 }
                             }
@@ -709,9 +807,19 @@ fun HomeScreen(
                                 }
                             } else {
                                 items(state.projects, key = { it.project.id }) { proj ->
+                                    val isSelected = proj.project.id in selectedIds
                                     ProjectRow(
                                         item = proj,
-                                        onClick = { onOpenProject(proj.project.id) }
+                                        selectionMode = inSelectionMode,
+                                        selected = isSelected,
+                                        onClick = {
+                                            if (inSelectionMode) {
+                                                toggleSelection(proj.project.id)
+                                            } else {
+                                                onOpenProject(proj.project.id)
+                                            }
+                                        },
+                                        onLongClick = { toggleSelection(proj.project.id) }
                                     )
                                 }
                             }
@@ -976,16 +1084,27 @@ private fun DockNavItem(
 @Composable
 private fun ProjectRow(
     item: ProjectListItem,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
 
-    ModernSurfaceCard(onClick = onClick) {
+    ModernSurfaceCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                SelectionCheckBadge(selected = selected)
+                Spacer(modifier = Modifier.width(12.dp))
+            }
             ModernIconBadge(
                 icon = LucideIcons.Folder,
                 tint = colors.slateInk,
@@ -1015,13 +1134,15 @@ private fun ProjectRow(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = LucideIcons.ChevronRight,
-                contentDescription = null,
-                tint = colors.inkMuted,
-                modifier = Modifier.size(18.dp)
-            )
+            if (!selectionMode) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = LucideIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.inkMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1111,7 +1232,10 @@ private fun ActiveRecordingBanner(
 @Composable
 private fun MeetingArchiveRow(
     item: MeetingListItem,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
@@ -1130,11 +1254,20 @@ private fun MeetingArchiveRow(
         MeetingStatus.COMPLETED -> null
     }
 
-    ModernSurfaceCard(onClick = onClick) {
+    ModernSurfaceCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top
         ) {
+            if (selectionMode) {
+                Box(modifier = Modifier.padding(top = 8.dp, end = 10.dp)) {
+                    SelectionCheckBadge(selected = selected)
+                }
+            }
             ModernIconBadge(
                 icon = LucideIcons.AudioLines,
                 tint = when (item.meeting.status) {
@@ -1159,11 +1292,19 @@ private fun MeetingArchiveRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "$dateLabel  ·  $durationLabel",
+                        text = buildList {
+                            add(dateLabel)
+                            add(durationLabel)
+                            if (item.meeting.location.isNotBlank()) add(item.meeting.location)
+                        }.joinToString("  ·  "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkMuted
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (statusChip != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         ModernPillBadge(
                             text = statusChip.first,
                             textColor = statusChip.second,
@@ -1181,15 +1322,17 @@ private fun MeetingArchiveRow(
                     modifier = Modifier.semantics { heading() }
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = LucideIcons.ChevronRight,
-                contentDescription = null,
-                tint = colors.inkMuted,
-                modifier = Modifier
-                    .padding(top = 10.dp)
-                    .size(18.dp)
-            )
+            if (!selectionMode) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = LucideIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.inkMuted,
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .size(18.dp)
+                )
+            }
         }
 
         if (item.meeting.overview.isNotBlank()) {

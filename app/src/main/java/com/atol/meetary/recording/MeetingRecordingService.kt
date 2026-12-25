@@ -67,11 +67,12 @@ class MeetingRecordingService : Service() {
                 val requestedTitle = intent.getStringExtra(EXTRA_MEETING_TITLE).orEmpty()
                 val projectTag = intent.getStringExtra(EXTRA_PROJECT_TAG).orEmpty()
                 val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
+                val location = intent.getStringExtra(EXTRA_LOCATION).orEmpty()
                 val templateRaw = intent.getStringExtra(EXTRA_TEMPLATE)
                 val template = templateRaw?.let {
                     runCatching { MeetingTemplate.valueOf(it) }.getOrNull()
                 }
-                handleStart(requestedTitle, projectTag, template, projectId)
+                handleStart(requestedTitle, projectTag, template, projectId, location)
             }
             ACTION_PAUSE -> handlePause()
             ACTION_RESUME -> handleResume()
@@ -117,7 +118,8 @@ class MeetingRecordingService : Service() {
         requestedTitle: String,
         projectTag: String,
         template: MeetingTemplate?,
-        projectId: String?
+        projectId: String?,
+        location: String = ""
     ) {
         if (activeMeetingId != null) return
 
@@ -129,7 +131,8 @@ class MeetingRecordingService : Service() {
                 initialTitle = requestedTitle,
                 projectTag = projectTag,
                 template = template,
-                projectId = projectId
+                projectId = projectId,
+                location = location
             )
             activeMeetingId = meeting.id
             activeMeetingTitle = meeting.title
@@ -468,6 +471,7 @@ class MeetingRecordingService : Service() {
         const val EXTRA_PROJECT_TAG = "extra_project_tag"
         const val EXTRA_PROJECT_ID = "extra_project_id"
         const val EXTRA_TEMPLATE = "extra_template"
+        const val EXTRA_LOCATION = "extra_location"
 
         private const val CHANNEL_ID = "meetary_recording_live_v2"
         private const val NOTIFICATION_ID = 4201

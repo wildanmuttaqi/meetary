@@ -195,6 +195,9 @@ interface MeetingDao {
     @Query("UPDATE meetings SET projectTag = :projectTag, updatedAtMillis = :updatedAt WHERE id = :meetingId")
     suspend fun updateMeetingProjectTag(meetingId: String, projectTag: String, updatedAt: Long)
 
+    @Query("UPDATE meetings SET location = :location, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingLocation(meetingId: String, location: String, updatedAt: Long)
+
     @Query("UPDATE meetings SET template = :template, updatedAtMillis = :updatedAt WHERE id = :meetingId")
     suspend fun updateMeetingTemplate(meetingId: String, template: MeetingTemplate, updatedAt: Long)
 
@@ -267,6 +270,18 @@ interface MeetingDao {
     suspend fun insertQa(qa: MeetingQaEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPhoto(photo: MeetingPhotoEntity)
+
+    @Query("SELECT * FROM meeting_photos WHERE id = :photoId")
+    suspend fun getPhoto(photoId: String): MeetingPhotoEntity?
+
+    @Query("SELECT * FROM meeting_photos WHERE meetingId = :meetingId ORDER BY createdAtMillis ASC")
+    suspend fun getPhotosForMeeting(meetingId: String): List<MeetingPhotoEntity>
+
+    @Query("DELETE FROM meeting_photos WHERE id = :photoId")
+    suspend fun deletePhoto(photoId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTokenUsage(usage: TokenUsageEntity)
 
     @Transaction
@@ -306,6 +321,9 @@ interface MeetingDao {
     @Query("SELECT * FROM meeting_qa")
     suspend fun getAllQa(): List<MeetingQaEntity>
 
+    @Query("SELECT * FROM meeting_photos")
+    suspend fun getAllPhotos(): List<MeetingPhotoEntity>
+
     @Query("SELECT * FROM token_usage")
     suspend fun getAllTokenUsage(): List<TokenUsageEntity>
 
@@ -328,6 +346,9 @@ interface MeetingDao {
     suspend fun insertQaList(items: List<MeetingQaEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPhotos(items: List<MeetingPhotoEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTokenUsages(items: List<TokenUsageEntity>)
 
     @Transaction
@@ -339,6 +360,7 @@ interface MeetingDao {
         actionItems: List<ActionItemEntity>,
         bookmarks: List<MeetingBookmarkEntity>,
         qaList: List<MeetingQaEntity>,
+        photos: List<MeetingPhotoEntity> = emptyList(),
         tokenUsages: List<TokenUsageEntity>
     ) {
         insertProjects(projects)
@@ -348,6 +370,7 @@ interface MeetingDao {
         insertActionItems(actionItems)
         insertBookmarks(bookmarks)
         insertQaList(qaList)
+        insertPhotos(photos)
         insertTokenUsages(tokenUsages)
     }
 }

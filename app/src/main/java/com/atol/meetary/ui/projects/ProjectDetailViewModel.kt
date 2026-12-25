@@ -77,6 +77,22 @@ class ProjectDetailViewModel(
         }
     }
 
+    fun deleteMeetingsBatch(ids: Set<String>, deletedMessage: String) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.deleteMeetings(ids)
+            eventsChannel.send(ProjectDetailEvent.ShowMessage(deletedMessage))
+        }
+    }
+
+    fun deleteDocumentsBatch(ids: Set<String>, deletedMessage: String) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.deleteDocumentBreakdowns(ids)
+            eventsChannel.send(ProjectDetailEvent.ShowMessage(deletedMessage))
+        }
+    }
+
     fun importAudioIntoProject(uri: Uri) {
         if (isImportingAudio.value) return
         viewModelScope.launch {

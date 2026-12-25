@@ -13,8 +13,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +54,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -72,28 +77,135 @@ import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import java.io.File
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModernSurfaceCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     containerColor: Color = MeetaryThemeTokens.colors.sheet,
     borderColor: Color = MeetaryThemeTokens.colors.rule,
     cornerRadius: Dp = 16.dp,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = MeetaryThemeTokens.colors
     val shape = RoundedCornerShape(cornerRadius)
+    val resolvedContainer = if (selected) colors.accentSoft else containerColor
+    val resolvedBorder = if (selected) colors.terracotta else borderColor
+    val borderWidth = if (selected) 1.5.dp else 1.dp
+
+    val clickModifier = when {
+        onLongClick != null -> Modifier
+            .clip(shape)
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick
+            )
+        onClick != null -> Modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+        else -> Modifier
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
-        color = containerColor,
+            .then(clickModifier),
+        color = resolvedContainer,
         shape = shape,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = if (MeetaryThemeTokens.colors.isDark) 0.dp else 1.5.dp
+        border = BorderStroke(borderWidth, resolvedBorder),
+        shadowElevation = if (colors.isDark) 0.dp else 1.5.dp
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
+}
+
+@Composable
+fun SelectionCheckBadge(
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = MeetaryThemeTokens.colors
+    Surface(
+        modifier = modifier.size(24.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) colors.terracotta else colors.paper,
+        border = BorderStroke(1.5.dp, if (selected) colors.terracotta else colors.rule)
+    ) {
+        if (selected) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SelectionTopAppBar(
+    selectedCount: Int,
+    allSelected: Boolean,
+    onClose: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+
+    TopAppBar(
+        title = {
+            Text(
+                text = strings.selectedCountLabel(selectedCount),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink
+            )
+        },
+        navigationIcon = {
+            Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                ModernTonalIconButton(
+                    icon = LucideIcons.X,
+                    contentDescription = strings.cancelLabel,
+                    onClick = onClose
+                )
+            }
+        },
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 14.dp)
+            ) {
+                ModernTonalIconButton(
+                    icon = LucideIcons.CheckSquare,
+                    contentDescription = if (allSelected) strings.deselectAllLabel else strings.selectAllLabel,
+                    onClick = onToggleSelectAll,
+                    tint = if (allSelected) colors.terracotta else colors.ink,
+                    containerColor = if (allSelected) colors.accentSoft else colors.sheet,
+                    borderColor = if (allSelected) colors.terracotta.copy(alpha = 0.35f) else colors.rule
+                )
+                ModernTonalIconButton(
+                    icon = LucideIcons.Trash2,
+                    contentDescription = strings.confirmDeleteLabel,
+                    onClick = onDelete,
+                    enabled = selectedCount > 0,
+                    tint = colors.error,
+                    containerColor = colors.errorContainer,
+                    borderColor = colors.error.copy(alpha = 0.3f)
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.paper,
+            titleContentColor = colors.ink
+        )
+    )
 }
 
 @Composable
