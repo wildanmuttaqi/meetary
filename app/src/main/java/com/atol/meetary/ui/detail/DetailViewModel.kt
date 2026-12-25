@@ -131,7 +131,9 @@ class DetailViewModel(
                     navEventsChannel.send(DetailNavEvent.ShowMessage(changeSummary))
                 }
                 .onFailure { err ->
-                    _aiEditError.value = err.localizedMessage ?: "AI edit failed"
+                    val msg = err.localizedMessage ?: "AI edit failed"
+                    _aiEditError.value = msg
+                    navEventsChannel.send(DetailNavEvent.ShowMessage(msg))
                 }
             _isApplyingAiEdit.value = false
         }

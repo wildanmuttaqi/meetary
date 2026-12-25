@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -940,7 +941,9 @@ fun DocumentBreakdownScreen(
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Surface(
                                                         onClick = {
-                                                            viewModel.clearBrainstormEditError()
+                                                            if (!isEditingBrainstorm) {
+                                                                viewModel.clearBrainstormEditError()
+                                                            }
                                                             showBrainstormAiSheet = true
                                                         },
                                                         shape = RoundedCornerShape(12.dp),
@@ -951,17 +954,27 @@ fun DocumentBreakdownScreen(
                                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
-                                                            Icon(
-                                                                imageVector = LucideIcons.Sparkles,
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(14.dp),
-                                                                tint = colors.terracotta
-                                                            )
+                                                            if (isEditingBrainstorm) {
+                                                                CircularProgressIndicator(
+                                                                    modifier = Modifier.size(13.dp),
+                                                                    strokeWidth = 2.dp,
+                                                                    color = colors.terracotta
+                                                                )
+                                                            } else {
+                                                                Icon(
+                                                                    imageVector = LucideIcons.Sparkles,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(14.dp),
+                                                                    tint = colors.terracotta
+                                                                )
+                                                            }
                                                             Spacer(modifier = Modifier.width(6.dp))
                                                             Text(
-                                                                text = strings.brainstormEditAiCta,
+                                                                text = if (isEditingBrainstorm) strings.brainstormApplyingLabel else strings.brainstormEditAiCta,
                                                                 style = MaterialTheme.typography.labelMedium,
-                                                                color = colors.terracotta
+                                                                color = colors.terracotta,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
                                                             )
                                                         }
                                                     }

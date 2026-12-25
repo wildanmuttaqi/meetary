@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1124,24 +1125,36 @@ fun DetailScreen(
                                         ) {
                                             OutlinedButton(
                                                 onClick = {
-                                                    viewModel.clearAiEditError()
+                                                    if (!isApplyingAiEdit) {
+                                                        viewModel.clearAiEditError()
+                                                    }
                                                     showAiEditDialog = true
                                                 },
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.45f)),
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = LucideIcons.Sparkles,
-                                                    contentDescription = null,
-                                                    tint = colors.terracotta,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                                if (isApplyingAiEdit) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(15.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = colors.terracotta
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = LucideIcons.Sparkles,
+                                                        contentDescription = null,
+                                                        tint = colors.terracotta,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = strings.aiEditButtonLabel,
+                                                    text = if (isApplyingAiEdit) strings.aiEditApplyingLabel else strings.aiEditButtonLabel,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = colors.terracotta
+                                                    color = colors.terracotta,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             if (meeting.location.isBlank()) {
@@ -1208,7 +1221,7 @@ fun DetailScreen(
                                                             )
                                                             meeting.agenda.forEachIndexed { idx, agendaItem ->
                                                                 MarkdownInlineText(
-                                                                    text = "${idx + 1}. $agendaItem",
+                                                                    text = "${idx + 1}. ${MeetingRepository.stripLeadingListMarker(agendaItem)}",
                                                                     style = MaterialTheme.typography.bodySmall,
                                                                     color = colors.ink
                                                                 )
@@ -1298,7 +1311,7 @@ fun DetailScreen(
                                                         modifier = Modifier.padding(top = 3.dp, end = 10.dp)
                                                     )
                                                     MarkdownInlineText(
-                                                        text = topic.topic,
+                                                        text = MeetingRepository.stripLeadingListMarker(topic.topic),
                                                         style = MaterialTheme.typography.titleMedium,
                                                         color = colors.ink,
                                                         modifier = Modifier.weight(1f)
@@ -1389,7 +1402,7 @@ fun DetailScreen(
                                                     modifier = Modifier.padding(top = 3.dp, end = 12.dp)
                                                 )
                                                 MarkdownContent(
-                                                    markdown = decision,
+                                                    markdown = MeetingRepository.stripLeadingListMarker(decision),
                                                     bodyStyle = MaterialTheme.typography.bodyMedium,
                                                     bodyColor = colors.ink,
                                                     blockSpacing = 4.dp,

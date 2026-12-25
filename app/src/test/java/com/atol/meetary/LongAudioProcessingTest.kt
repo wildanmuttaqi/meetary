@@ -396,4 +396,24 @@ class LongAudioProcessingTest {
         assertEquals("SOP_Onboarding_2026.pdf", DocumentReader.sanitizeFileName("SOP/Onboarding:2026.pdf"))
         assertEquals("document.txt", DocumentReader.sanitizeFileName("   ...   "))
     }
+
+    @Test
+    fun stripLeadingListMarker_removesRepeatedNumberingWithoutCorruptingVersionsOrYears() {
+        assertEquals(
+            "Pengenalan AI di Bulan Desember",
+            MeetingRepository.stripLeadingListMarker("1. 1. Pengenalan AI di Bulan Desember")
+        )
+        assertEquals(
+            "Paradigma Software 3.0",
+            MeetingRepository.stripLeadingListMarker("02) - Paradigma Software 3.0")
+        )
+        assertEquals(
+            "2026 Roadmap Produk",
+            MeetingRepository.stripLeadingListMarker("2026 Roadmap Produk")
+        )
+        assertEquals(
+            "3.0 Architecture Update",
+            MeetingRepository.stripLeadingListMarker("3.0 Architecture Update")
+        )
+    }
 }

@@ -95,7 +95,9 @@ class DocumentBreakdownViewModel(
                     eventsChannel.send(DocumentDetailEvent.ShowMessage(summary))
                 }
                 .onFailure { err ->
-                    _brainstormEditError.value = err.localizedMessage ?: "AI edit failed"
+                    val msg = err.localizedMessage ?: "AI edit failed"
+                    _brainstormEditError.value = msg
+                    eventsChannel.send(DocumentDetailEvent.ShowMessage(msg))
                 }
             _isEditingBrainstorm.value = false
         }

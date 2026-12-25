@@ -258,6 +258,7 @@ object GeminiPrompts {
             - BE CONCRETE, NOT VAGUE: Never write "membahas spesifikasi dan anggaran" without listing the actual specs, numbers, and budget figures spoken in the segments.
             - Deduplicate repeated points across adjacent segments while keeping every unique fact, figure, and argument.
             - Never invent participants, owners, deadlines, products, dates, or facts not supported by the segments. If the segments contain no meaningful spoken content, do NOT fabricate a meeting; keep suggestedTitle empty, state clearly in overview that no audible meeting speech was detected, and leave all lists empty.
+            - Do NOT include leading numbers (like "1. ", "01. ") or bullet symbols (like "- ") inside the string items of agenda, decisions, discussionTopics.topic, actionItems.description, or openIssues; the UI numbers them automatically.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
 
@@ -390,34 +391,34 @@ object GeminiPrompts {
             appendLine("Participants: ${details.meeting.participants.joinToString(", ").ifBlank { "(none)" }}")
             appendLine("Agenda:")
             if (details.meeting.agenda.isEmpty()) {
-                appendLine("- (none)")
+                appendLine("(none)")
             } else {
-                details.meeting.agenda.forEachIndexed { idx, a -> appendLine("${idx + 1}. $a") }
+                details.meeting.agenda.forEach { a -> appendLine("- ${MeetingRepository.stripLeadingListMarker(a)}") }
             }
             appendLine("Overview:")
             appendLine(details.meeting.overview.ifBlank { "(empty)" })
             appendLine("Discussion Topics:")
             if (details.meeting.discussionTopics.isEmpty()) {
-                appendLine("- (none)")
+                appendLine("(none)")
             } else {
-                details.meeting.discussionTopics.forEachIndexed { idx, t ->
-                    appendLine("${idx + 1}. ${t.topic}")
-                    if (t.summary.isNotBlank()) appendLine("   Summary: ${t.summary}")
-                    if (t.outcome.isNotBlank()) appendLine("   Outcome: ${t.outcome}")
+                details.meeting.discussionTopics.forEach { t ->
+                    appendLine("- ${MeetingRepository.stripLeadingListMarker(t.topic)}")
+                    if (t.summary.isNotBlank()) appendLine("  Summary: ${t.summary}")
+                    if (t.outcome.isNotBlank()) appendLine("  Outcome: ${t.outcome}")
                 }
             }
             appendLine("Decisions:")
             if (details.meeting.decisions.isEmpty()) {
-                appendLine("- (none)")
+                appendLine("(none)")
             } else {
-                details.meeting.decisions.forEachIndexed { idx, d -> appendLine("${idx + 1}. $d") }
+                details.meeting.decisions.forEach { d -> appendLine("- ${MeetingRepository.stripLeadingListMarker(d)}") }
             }
             appendLine("Action Items:")
             if (details.actionItems.isEmpty()) {
-                appendLine("- (none)")
+                appendLine("(none)")
             } else {
-                details.actionItems.sortedBy { it.sortOrder }.forEachIndexed { idx, a ->
-                    appendLine("${idx + 1}. ${a.description} | owner: ${a.owner} | due: ${a.dueHint}")
+                details.actionItems.sortedBy { it.sortOrder }.forEach { a ->
+                    appendLine("- ${MeetingRepository.stripLeadingListMarker(a.description)} | owner: ${a.owner} | due: ${a.dueHint}")
                 }
             }
             appendLine("Open Issues:")
@@ -461,6 +462,7 @@ object GeminiPrompts {
             - CHECK TRANSCRIPTS FIRST: Verify every requested addition/correction against the verbatim transcripts below before editing.
             - PRESERVE EXISTING CONTENT: Keep all existing accurate participants, agenda, overview, discussionTopics, decisions, actionItems, and openIssues UNLESS the user explicitly asked to revise or delete them.
             - Do NOT invent facts unsupported by either the transcript or the user's explicit instruction. If the user asks to check the transcript for something that genuinely does not appear in the transcript, keep the existing MoM intact and clearly report that in changeSummary.
+            - Do NOT include leading numbers (like "1. ", "01. ") or bullet symbols (like "- ") inside the string items of agenda, decisions, discussionTopics.topic, actionItems.description, or openIssues; the UI numbers them automatically.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
 
@@ -593,6 +595,7 @@ object GeminiPrompts {
             - For workflowMermaid: ALWAYS start with "flowchart TD". When multiple actors/roles exist, create one "subgraph RoleId [\"Nama Role\"]" ... "end" block per role so each role's flow is clearly separated, include key branching conditions with {"..."} diamonds, and connect cross-role handoffs cleanly.
             - For brainstormItems: generate 5 to 8 high-value items; EVERY item MUST include both a concrete question AND a clear purpose explaining why this question should be asked and what impact it has.
             - Ground every step, role, and branch in the actual document; mark brainstorming ideas clearly as ideas/questions.
+            - Do NOT include leading numbers (like "1. ") inside processSteps or brainstormItems.question; the UI numbers them automatically.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
             $bodyBlock

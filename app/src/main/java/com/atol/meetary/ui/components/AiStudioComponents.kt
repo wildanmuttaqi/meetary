@@ -150,9 +150,7 @@ fun AiEditBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
-        onDismissRequest = {
-            if (!isApplying) onDismiss()
-        },
+        onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.sheet,
         contentColor = colors.ink,
@@ -208,8 +206,7 @@ fun AiEditBottomSheet(
                 ModernTonalIconButton(
                     icon = LucideIcons.X,
                     contentDescription = strings.cancelLabel,
-                    onClick = onDismiss,
-                    enabled = !isApplying
+                    onClick = onDismiss
                 )
             }
 

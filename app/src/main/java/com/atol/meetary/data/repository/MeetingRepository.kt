@@ -369,10 +369,12 @@ class MeetingRepository(
                 existing.copy(
                     title = resolvedTitle,
                     documentSummary = result.documentSummary.trim(),
-                    processSteps = result.processSteps.map { it.trim() }.filter { it.isNotEmpty() },
+                    processSteps = result.processSteps.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
                     workflowMermaid = result.workflowMermaid.trim(),
-                    brainstormPrompts = result.brainstormPrompts.map { it.trim() }.filter { it.isNotEmpty() },
-                    brainstormItems = result.brainstormItems,
+                    brainstormPrompts = result.brainstormPrompts.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
+                    brainstormItems = result.brainstormItems.map { item ->
+                        item.copy(question = stripLeadingListMarker(item.question))
+                    },
                     mindMapRoot = result.mindMapRoot,
                     status = DocumentBreakdownStatus.COMPLETED,
                     errorMessage = null,
@@ -456,7 +458,9 @@ class MeetingRepository(
             }
             recordTokenUsage(null, settings.modelId, TokenOperation.EDIT, callResult.usage)
             val edited = callResult.value
-            val updatedItems = edited.brainstormItems
+            val updatedItems = edited.brainstormItems.map { item ->
+                item.copy(question = stripLeadingListMarker(item.question))
+            }.filter { it.question.isNotEmpty() }
             if (updatedItems.isEmpty()) {
                 error("AI tidak mengembalikan daftar brainstorming.")
             }
@@ -788,22 +792,22 @@ class MeetingRepository(
     }
 
     suspend fun updateMeetingDecisions(meetingId: String, decisions: List<String>) {
-        val cleaned = decisions.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleaned = decisions.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }
         dao.updateMeetingDecisions(meetingId, cleaned, System.currentTimeMillis())
     }
 
     suspend fun updateMeetingParticipants(meetingId: String, participants: List<String>) {
-        val cleaned = participants.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleaned = participants.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }
         dao.updateMeetingParticipants(meetingId, cleaned, System.currentTimeMillis())
     }
 
     suspend fun updateMeetingAgenda(meetingId: String, agenda: List<String>) {
-        val cleaned = agenda.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleaned = agenda.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }
         dao.updateMeetingAgenda(meetingId, cleaned, System.currentTimeMillis())
     }
 
     suspend fun updateMeetingOpenIssues(meetingId: String, openIssues: List<String>) {
-        val cleaned = openIssues.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleaned = openIssues.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }
         dao.updateMeetingOpenIssues(meetingId, cleaned, System.currentTimeMillis())
     }
 
@@ -1146,11 +1150,14 @@ class MeetingRepository(
             recordTokenUsage(meetingId, settings.modelId, TokenOperation.EDIT, callResult.usage)
             val edited = callResult.value
 
-            val existingByDesc = details.actionItems.associateBy { it.description.trim().lowercase() }
+            val existingByDesc = details.actionItems.associateBy {
+                stripLeadingListMarker(it.description).lowercase()
+            }
             val mergedActions = edited.actionItems
+                .map { it.copy(description = stripLeadingListMarker(it.description)) }
                 .filter { it.description.isNotBlank() }
                 .mapIndexed { idx, item ->
-                    val desc = item.description.trim()
+                    val desc = item.description
                     val existing = existingByDesc[desc.lowercase()]
                     ActionItemEntity(
                         id = existing?.id ?: UUID.randomUUID().toString(),
@@ -1165,14 +1172,20 @@ class MeetingRepository(
                 }
 
             val updatedMeeting = details.meeting.copy(
-                participants = edited.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-                agenda = edited.agenda.map { it.trim() }.filter { it.isNotEmpty() },
+                participants = edited.participants.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }.distinct(),
+                agenda = edited.agenda.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
                 overview = edited.overview.trim().ifBlank { details.meeting.overview },
                 discussionTopics = edited.discussionTopics
-                    .map { t -> t.copy(topic = t.topic.trim(), summary = t.summary.trim(), outcome = t.outcome.trim()) }
+                    .map { t ->
+                        t.copy(
+                            topic = stripLeadingListMarker(t.topic),
+                            summary = t.summary.trim(),
+                            outcome = t.outcome.trim()
+                        )
+                    }
                     .filter { it.topic.isNotEmpty() || it.summary.isNotEmpty() },
-                decisions = edited.decisions.map { it.trim() }.filter { it.isNotEmpty() },
-                openIssues = edited.openIssues.map { it.trim() }.filter { it.isNotEmpty() },
+                decisions = edited.decisions.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
+                openIssues = edited.openIssues.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
                 updatedAtMillis = System.currentTimeMillis()
             )
 
@@ -1459,12 +1472,13 @@ class MeetingRepository(
             }
 
             val actionEntities = finalSummary.actionItems
+                .map { it.copy(description = stripLeadingListMarker(it.description)) }
                 .filter { it.description.isNotBlank() }
                 .mapIndexed { idx, item ->
                     ActionItemEntity(
                         id = UUID.randomUUID().toString(),
                         meetingId = meeting.id,
-                        description = item.description.trim(),
+                        description = item.description,
                         owner = item.owner.trim(),
                         dueHint = item.dueHint.trim(),
                         isCompleted = false,
@@ -1474,14 +1488,20 @@ class MeetingRepository(
 
             val updatedMeeting = meeting.copy(
                 title = resolvedTitle,
-                participants = finalSummary.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-                agenda = finalSummary.agenda.map { it.trim() }.filter { it.isNotEmpty() },
+                participants = finalSummary.participants.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() }.distinct(),
+                agenda = finalSummary.agenda.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
                 overview = finalSummary.overview.trim(),
                 discussionTopics = finalSummary.discussionTopics
-                    .map { t -> t.copy(topic = t.topic.trim(), summary = t.summary.trim(), outcome = t.outcome.trim()) }
+                    .map { t ->
+                        t.copy(
+                            topic = stripLeadingListMarker(t.topic),
+                            summary = t.summary.trim(),
+                            outcome = t.outcome.trim()
+                        )
+                    }
                     .filter { it.topic.isNotEmpty() || it.summary.isNotEmpty() },
-                decisions = finalSummary.decisions.map { it.trim() }.filter { it.isNotEmpty() },
-                openIssues = finalSummary.openIssues.map { it.trim() }.filter { it.isNotEmpty() },
+                decisions = finalSummary.decisions.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
+                openIssues = finalSummary.openIssues.map { stripLeadingListMarker(it) }.filter { it.isNotEmpty() },
                 status = MeetingStatus.COMPLETED,
                 modelUsed = modelId,
                 lastError = null,
@@ -1635,6 +1655,18 @@ class MeetingRepository(
 
             val noteWords = cleanedNotes.split(" ").filter { it.length >= 2 }
             return !notesLooksLikeNoSpeech && noteWords.size >= 5 && !transcriptLooksLikeNoSpeech
+        }
+
+        private val LEADING_LIST_MARKER = Regex("""^(?:\d{1,3}\s*[.):]\s+|[-*•]\s+)""")
+
+        fun stripLeadingListMarker(raw: String): String {
+            var current = raw.trim()
+            while (true) {
+                val stripped = LEADING_LIST_MARKER.replaceFirst(current, "").trimStart()
+                if (stripped == current) break
+                current = stripped
+            }
+            return current
         }
 
         internal fun normalizeModelId(modelId: String): String =

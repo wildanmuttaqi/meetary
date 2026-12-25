@@ -13,8 +13,8 @@ android {
         applicationId = "com.atol.meetary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.10.1"
+        versionCode = 27
+        versionName = "1.10.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
