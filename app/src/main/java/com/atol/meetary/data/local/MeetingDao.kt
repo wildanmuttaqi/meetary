@@ -1,0 +1,239 @@
+package com.atol.meetary.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface MeetingDao {
+
+    @Query(
+        """
+        SELECT m.*,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id) AS totalChunks,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id AND c.status IN ('DONE', 'SKIPPED_SILENT')) AS completedChunks,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id AND c.status = 'FAILED') AS failedChunks,
+            (SELECT COUNT(*) FROM action_items a WHERE a.meetingId = m.id) AS totalActionItems,
+            (SELECT COUNT(*) FROM action_items a WHERE a.meetingId = m.id AND a.isCompleted = 1) AS completedActionItems
+        FROM meetings m
+        ORDER BY m.createdAtMillis DESC
+        """
+    )
+    fun observeMeetingList(): Flow<List<MeetingListItem>>
+
+    @Transaction
+    @Query("SELECT * FROM meetings WHERE id = :meetingId")
+    fun observeMeetingDetails(meetingId: String): Flow<MeetingWithDetails?>
+
+    @Transaction
+    @Query("SELECT * FROM meetings WHERE id = :meetingId")
+    suspend fun getMeetingDetails(meetingId: String): MeetingWithDetails?
+
+    @Query("SELECT * FROM meetings WHERE id = :meetingId")
+    suspend fun getMeeting(meetingId: String): MeetingEntity?
+
+    @Query("SELECT DISTINCT projectTag FROM meetings WHERE projectTag != '' ORDER BY projectTag ASC")
+    fun observeProjectTags(): Flow<List<String>>
+
+    @Query("SELECT * FROM audio_chunks WHERE meetingId = :meetingId ORDER BY sequenceIndex ASC")
+    fun observeChunksForMeeting(meetingId: String): Flow<List<AudioChunkEntity>>
+
+    @Query("SELECT * FROM audio_chunks WHERE meetingId = :meetingId ORDER BY sequenceIndex ASC")
+    suspend fun getChunksForMeeting(meetingId: String): List<AudioChunkEntity>
+
+    @Query("SELECT * FROM audio_chunks WHERE status IN ('QUEUED', 'FAILED') ORDER BY updatedAtMillis ASC")
+    suspend fun getPendingOrFailedChunks(): List<AudioChunkEntity>
+
+    @Query("SELECT * FROM meetings WHERE status IN ('FINALIZING', 'ATTENTION_NEEDED')")
+    suspend fun getMeetingsAwaitingSummary(): List<MeetingEntity>
+
+    @Query("SELECT * FROM meeting_bookmarks WHERE meetingId = :meetingId ORDER BY offsetMillis ASC")
+    fun observeBookmarksForMeeting(meetingId: String): Flow<List<MeetingBookmarkEntity>>
+
+    @Query("SELECT * FROM meeting_bookmarks WHERE meetingId = :meetingId ORDER BY offsetMillis ASC")
+    suspend fun getBookmarksForMeeting(meetingId: String): List<MeetingBookmarkEntity>
+
+    @Query(
+        """
+        SELECT a.*, m.title AS meetingTitle, m.projectTag AS projectTag, m.createdAtMillis AS meetingCreatedAtMillis
+        FROM action_items a
+        INNER JOIN meetings m ON m.id = a.meetingId
+        WHERE a.isCompleted = 0
+        ORDER BY m.createdAtMillis DESC, a.sortOrder ASC
+        """
+    )
+    fun observeOpenActionTasks(): Flow<List<OpenActionTaskItem>>
+
+    @Query("SELECT COUNT(*) FROM action_items WHERE isCompleted = 0")
+    fun observeOpenActionCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(promptTokens), 0) AS promptTokens,
+               COALESCE(SUM(outputTokens), 0) AS outputTokens,
+               COALESCE(SUM(totalTokens), 0) AS totalTokens,
+               COUNT(*) AS requestCount
+        FROM token_usage
+        WHERE createdAtMillis >= :sinceMillis
+        """
+    )
+    fun observeTokenUsageSince(sinceMillis: Long): Flow<TokenUsageAggregate>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(promptTokens), 0) AS promptTokens,
+               COALESCE(SUM(outputTokens), 0) AS outputTokens,
+               COALESCE(SUM(totalTokens), 0) AS totalTokens,
+               COUNT(*) AS requestCount
+        FROM token_usage
+        """
+    )
+    fun observeAllTimeTokenUsage(): Flow<TokenUsageAggregate>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMeeting(meeting: MeetingEntity)
+
+    @Update
+    suspend fun updateMeeting(meeting: MeetingEntity)
+
+    @Query("UPDATE meetings SET title = :title, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingTitle(meetingId: String, title: String, updatedAt: Long)
+
+    @Query("UPDATE meetings SET projectTag = :projectTag, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingProjectTag(meetingId: String, projectTag: String, updatedAt: Long)
+
+    @Query("UPDATE meetings SET template = :template, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingTemplate(meetingId: String, template: MeetingTemplate, updatedAt: Long)
+
+    @Query("UPDATE meetings SET overview = :overview, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingOverview(meetingId: String, overview: String, updatedAt: Long)
+
+    @Query("UPDATE meetings SET decisions = :decisions, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingDecisions(meetingId: String, decisions: List<String>, updatedAt: Long)
+
+    @Query("UPDATE meetings SET durationMillis = :durationMillis, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingDuration(meetingId: String, durationMillis: Long, updatedAt: Long)
+
+    @Query("UPDATE meetings SET status = :status, lastError = :lastError, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingStatus(
+        meetingId: String,
+        status: MeetingStatus,
+        lastError: String?,
+        updatedAt: Long
+    )
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChunk(chunk: AudioChunkEntity)
+
+    @Update
+    suspend fun updateChunk(chunk: AudioChunkEntity)
+
+    @Query("SELECT * FROM audio_chunks WHERE id = :chunkId")
+    suspend fun getChunk(chunkId: String): AudioChunkEntity?
+
+    @Query("DELETE FROM action_items WHERE meetingId = :meetingId")
+    suspend fun deleteActionItemsForMeeting(meetingId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertActionItems(items: List<ActionItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertActionItem(item: ActionItemEntity)
+
+    @Update
+    suspend fun updateActionItem(item: ActionItemEntity)
+
+    @Query("DELETE FROM action_items WHERE id = :actionItemId")
+    suspend fun deleteActionItem(actionItemId: String)
+
+    @Query("UPDATE action_items SET isCompleted = :isCompleted WHERE id = :actionItemId")
+    suspend fun setActionItemCompleted(actionItemId: String, isCompleted: Boolean)
+
+    @Query("UPDATE action_items SET reminderAtMillis = :reminderAtMillis WHERE id = :actionItemId")
+    suspend fun setActionItemReminder(actionItemId: String, reminderAtMillis: Long?)
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM action_items WHERE meetingId = :meetingId")
+    suspend fun nextActionItemSortOrder(meetingId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmark(bookmark: MeetingBookmarkEntity)
+
+    @Query("DELETE FROM meeting_bookmarks WHERE id = :bookmarkId")
+    suspend fun deleteBookmark(bookmarkId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQa(qa: MeetingQaEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTokenUsage(usage: TokenUsageEntity)
+
+    @Transaction
+    suspend fun replaceSummaryAndActionItems(
+        meeting: MeetingEntity,
+        actionItems: List<ActionItemEntity>
+    ) {
+        updateMeeting(meeting)
+        deleteActionItemsForMeeting(meeting.id)
+        if (actionItems.isNotEmpty()) {
+            insertActionItems(actionItems)
+        }
+    }
+
+    @Query("DELETE FROM meetings WHERE id = :meetingId")
+    suspend fun deleteMeeting(meetingId: String)
+
+    // Snapshot queries for encrypted local backup & restore
+    @Query("SELECT * FROM meetings")
+    suspend fun getAllMeetings(): List<MeetingEntity>
+
+    @Query("SELECT * FROM audio_chunks")
+    suspend fun getAllChunks(): List<AudioChunkEntity>
+
+    @Query("SELECT * FROM action_items")
+    suspend fun getAllActionItems(): List<ActionItemEntity>
+
+    @Query("SELECT * FROM meeting_bookmarks")
+    suspend fun getAllBookmarks(): List<MeetingBookmarkEntity>
+
+    @Query("SELECT * FROM meeting_qa")
+    suspend fun getAllQa(): List<MeetingQaEntity>
+
+    @Query("SELECT * FROM token_usage")
+    suspend fun getAllTokenUsage(): List<TokenUsageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMeetings(items: List<MeetingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChunks(items: List<AudioChunkEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmarks(items: List<MeetingBookmarkEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQaList(items: List<MeetingQaEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTokenUsages(items: List<TokenUsageEntity>)
+
+    @Transaction
+    suspend fun restoreBackupData(
+        meetings: List<MeetingEntity>,
+        chunks: List<AudioChunkEntity>,
+        actionItems: List<ActionItemEntity>,
+        bookmarks: List<MeetingBookmarkEntity>,
+        qaList: List<MeetingQaEntity>,
+        tokenUsages: List<TokenUsageEntity>
+    ) {
+        insertMeetings(meetings)
+        insertChunks(chunks)
+        insertActionItems(actionItems)
+        insertBookmarks(bookmarks)
+        insertQaList(qaList)
+        insertTokenUsages(tokenUsages)
+    }
+}

@@ -1,0 +1,147 @@
+package com.atol.meetary.ui.home
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.atol.meetary.AppContainer
+import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.ThemePreference
+import com.atol.meetary.recording.RecordingSessionState
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val isLoading: Boolean = true,
+    val meetings: List<MeetingListItem> = emptyList(),
+    val filteredMeetings: List<MeetingListItem> = emptyList(),
+    val projectTags: List<String> = emptyList(),
+    val selectedTag: String = "",
+    val searchQuery: String = "",
+    val openTasksCount: Int = 0,
+    val hasApiKey: Boolean = false,
+    val isImportingAudio: Boolean = false,
+    val recordingState: RecordingSessionState = RecordingSessionState(),
+    val themePreference: ThemePreference = ThemePreference.SYSTEM
+)
+
+sealed interface HomeNavEvent {
+    data class OpenImportedMeeting(val meetingId: String) : HomeNavEvent
+    data class ShowMessage(val message: String) : HomeNavEvent
+}
+
+class HomeViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val searchQuery = MutableStateFlow("")
+    private val selectedTag = MutableStateFlow("")
+    private val isImporting = MutableStateFlow(false)
+    private val eventsChannel = Channel<HomeNavEvent>(Channel.BUFFERED)
+    val events = eventsChannel.receiveAsFlow()
+
+    private val filterFlow = combine(searchQuery, selectedTag, isImporting) { q, tag, importing ->
+        Triple(q, tag, importing)
+    }
+
+    private val metaFlow = combine(
+        container.repository.observeProjectTags(),
+        container.repository.observeOpenActionCount(),
+        container.apiKeyVault.hasApiKey,
+        container.recordingController.state,
+        container.settingsStore.settingsFlow
+    ) { tags, openCount, hasKey, recording, settings ->
+        HomeMetaSnapshot(tags, openCount, hasKey, recording, settings.themePreference)
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        container.repository.observeMeetings(),
+        filterFlow,
+        metaFlow
+    ) { meetings, (query, tag, importing), meta ->
+        val normalized = query.trim().lowercase()
+        val filtered = meetings.filter { item ->
+            val tagMatch = tag.isEmpty() || item.meeting.projectTag.equals(tag, ignoreCase = true)
+            val queryMatch = normalized.isEmpty() ||
+                item.meeting.title.lowercase().contains(normalized) ||
+                item.meeting.overview.lowercase().contains(normalized) ||
+                item.meeting.projectTag.lowercase().contains(normalized) ||
+                item.meeting.decisions.any { it.lowercase().contains(normalized) }
+            tagMatch && queryMatch
+        }
+        HomeUiState(
+            isLoading = false,
+            meetings = meetings,
+            filteredMeetings = filtered,
+            projectTags = meta.projectTags,
+            selectedTag = tag,
+            searchQuery = query,
+            openTasksCount = meta.openTasksCount,
+            hasApiKey = meta.hasApiKey,
+            isImportingAudio = importing,
+            recordingState = meta.recordingState,
+            themePreference = meta.themePreference
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HomeUiState()
+    )
+
+    fun onSearchQueryChanged(query: String) {
+        searchQuery.value = query
+    }
+
+    fun onSelectProjectTag(tag: String) {
+        selectedTag.value = if (selectedTag.value == tag) "" else tag
+    }
+
+    fun clearFilters() {
+        searchQuery.value = ""
+        selectedTag.value = ""
+    }
+
+    fun importAudioFile(uri: Uri) {
+        if (isImporting.value) return
+        viewModelScope.launch {
+            isImporting.value = true
+            runCatching {
+                container.repository.importExternalAudio(
+                    uri = uri,
+                    projectTag = selectedTag.value
+                )
+            }.onSuccess { meetingId ->
+                eventsChannel.send(HomeNavEvent.OpenImportedMeeting(meetingId))
+            }.onFailure { error ->
+                eventsChannel.send(
+                    HomeNavEvent.ShowMessage(error.localizedMessage ?: "Audio import failed")
+                )
+            }
+            isImporting.value = false
+        }
+    }
+
+    fun toggleLightDark(currentlyDark: Boolean) {
+        viewModelScope.launch {
+            val next = if (currentlyDark) ThemePreference.LIGHT else ThemePreference.DARK
+            container.settingsStore.setThemePreference(next)
+        }
+    }
+
+    private data class HomeMetaSnapshot(
+        val projectTags: List<String>,
+        val openTasksCount: Int,
+        val hasApiKey: Boolean,
+        val recordingState: RecordingSessionState,
+        val themePreference: ThemePreference
+    )
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = HomeViewModel(container) as T
+    }
+}

@@ -1,0 +1,781 @@
+package com.atol.meetary.data.repository
+
+import android.content.Context
+import android.net.Uri
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.atol.meetary.data.backup.EncryptedBackupManager
+import com.atol.meetary.data.local.ActionItemEntity
+import com.atol.meetary.data.local.ApiKeyVault
+import com.atol.meetary.data.local.AudioChunkEntity
+import com.atol.meetary.data.local.ChunkStatus
+import com.atol.meetary.data.local.MeetingBookmarkEntity
+import com.atol.meetary.data.local.MeetingDao
+import com.atol.meetary.data.local.MeetingEntity
+import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.MeetingQaEntity
+import com.atol.meetary.data.local.MeetingStatus
+import com.atol.meetary.data.local.MeetingTemplate
+import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.OpenActionTaskItem
+import com.atol.meetary.data.local.SettingsStore
+import com.atol.meetary.data.local.TokenOperation
+import com.atol.meetary.data.local.TokenUsageAggregate
+import com.atol.meetary.data.local.TokenUsageEntity
+import com.atol.meetary.data.remote.ChunkExtractionPayload
+import com.atol.meetary.data.remote.ConnectionCheckResult
+import com.atol.meetary.data.remote.GeminiApiClient
+import com.atol.meetary.data.remote.GeminiPrompts
+import com.atol.meetary.data.remote.TokenUsageReport
+import com.atol.meetary.export.EditorialExporter
+import com.atol.meetary.recording.AudioImportChunker
+import com.atol.meetary.worker.ActionReminderScheduler
+import com.atol.meetary.worker.ChunkSyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.Calendar
+import java.util.UUID
+
+class MeetingRepository(
+    private val context: Context,
+    private val dao: MeetingDao,
+    private val apiKeyVault: ApiKeyVault,
+    private val settingsStore: SettingsStore,
+    private val geminiApiClient: GeminiApiClient,
+    private val audioImportChunker: AudioImportChunker
+) {
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val processingMutex = Mutex()
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun observeMeetings(): Flow<List<MeetingListItem>> = dao.observeMeetingList()
+
+    fun observeProjectTags(): Flow<List<String>> = dao.observeProjectTags()
+
+    fun observeOpenActionTasks(): Flow<List<OpenActionTaskItem>> = dao.observeOpenActionTasks()
+
+    fun observeOpenActionCount(): Flow<Int> = dao.observeOpenActionCount()
+
+    fun observeMonthlyTokenUsage(): Flow<TokenUsageAggregate> =
+        dao.observeTokenUsageSince(startOfCurrentMonthMillis())
+
+    fun observeAllTimeTokenUsage(): Flow<TokenUsageAggregate> = dao.observeAllTimeTokenUsage()
+
+    fun observeMeetingDetails(meetingId: String): Flow<MeetingWithDetails?> =
+        dao.observeMeetingDetails(meetingId)
+
+    fun observeChunks(meetingId: String): Flow<List<AudioChunkEntity>> =
+        dao.observeChunksForMeeting(meetingId)
+
+    fun observeBookmarks(meetingId: String): Flow<List<MeetingBookmarkEntity>> =
+        dao.observeBookmarksForMeeting(meetingId)
+
+    suspend fun createMeetingSession(
+        initialTitle: String,
+        projectTag: String = "",
+        template: MeetingTemplate? = null
+    ): MeetingEntity {
+        val now = System.currentTimeMillis()
+        val settings = settingsStore.getCurrentSettings()
+        val meeting = MeetingEntity(
+            id = UUID.randomUUID().toString(),
+            title = initialTitle.trim().ifEmpty { "Rapat" },
+            createdAtMillis = now,
+            updatedAtMillis = now,
+            status = MeetingStatus.RECORDING,
+            modelUsed = settings.modelId,
+            projectTag = projectTag.trim(),
+            template = template ?: settings.defaultTemplate
+        )
+        dao.insertMeeting(meeting)
+        return meeting
+    }
+
+    suspend fun importExternalAudio(
+        uri: Uri,
+        projectTag: String = "",
+        template: MeetingTemplate? = null
+    ): String {
+        val now = System.currentTimeMillis()
+        val settings = settingsStore.getCurrentSettings()
+        val meetingId = UUID.randomUUID().toString()
+        val imported = audioImportChunker.importAndSplit(
+            uri = uri,
+            meetingId = meetingId,
+            chunkDurationMinutes = settings.chunkDurationMinutes
+        )
+        val meeting = MeetingEntity(
+            id = meetingId,
+            title = imported.displayTitle,
+            createdAtMillis = now,
+            updatedAtMillis = now,
+            durationMillis = imported.totalDurationMillis,
+            status = MeetingStatus.FINALIZING,
+            modelUsed = settings.modelId,
+            projectTag = projectTag.trim(),
+            template = template ?: settings.defaultTemplate
+        )
+        dao.insertMeeting(meeting)
+
+        imported.segments.forEach { segment ->
+            val chunk = AudioChunkEntity(
+                id = UUID.randomUUID().toString(),
+                meetingId = meetingId,
+                sequenceIndex = segment.sequenceIndex,
+                filePath = segment.file.absolutePath,
+                startOffsetMillis = segment.startOffsetMillis,
+                durationMillis = segment.durationMillis,
+                fileSizeBytes = segment.file.length(),
+                status = ChunkStatus.QUEUED,
+                updatedAtMillis = now
+            )
+            dao.insertChunk(chunk)
+        }
+
+        triggerBackgroundProcessing()
+        return meetingId
+    }
+
+    suspend fun updateMeetingTitle(meetingId: String, title: String) {
+        val cleaned = title.trim()
+        if (cleaned.isNotEmpty()) {
+            dao.updateMeetingTitle(meetingId, cleaned, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun updateMeetingProjectTag(meetingId: String, projectTag: String) {
+        dao.updateMeetingProjectTag(meetingId, projectTag.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingTemplate(meetingId: String, template: MeetingTemplate) {
+        dao.updateMeetingTemplate(meetingId, template, System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingOverview(meetingId: String, overview: String) {
+        dao.updateMeetingOverview(meetingId, overview.trim(), System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingDecisions(meetingId: String, decisions: List<String>) {
+        val cleaned = decisions.map { it.trim() }.filter { it.isNotEmpty() }
+        dao.updateMeetingDecisions(meetingId, cleaned, System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingDuration(meetingId: String, durationMillis: Long) {
+        dao.updateMeetingDuration(meetingId, durationMillis, System.currentTimeMillis())
+    }
+
+    suspend fun addBookmark(meetingId: String, offsetMillis: Long, note: String): MeetingBookmarkEntity {
+        val bookmark = MeetingBookmarkEntity(
+            id = UUID.randomUUID().toString(),
+            meetingId = meetingId,
+            offsetMillis = offsetMillis.coerceAtLeast(0L),
+            note = note.trim(),
+            createdAtMillis = System.currentTimeMillis()
+        )
+        dao.insertBookmark(bookmark)
+        return bookmark
+    }
+
+    suspend fun deleteBookmark(bookmarkId: String) {
+        dao.deleteBookmark(bookmarkId)
+    }
+
+    suspend fun enqueueRecordedChunk(
+        meetingId: String,
+        sequenceIndex: Int,
+        file: File,
+        startOffsetMillis: Long,
+        durationMillis: Long,
+        isSilent: Boolean = false
+    ): AudioChunkEntity {
+        val settings = settingsStore.getCurrentSettings()
+        val shouldSkip = isSilent && settings.skipSilentChunks
+        val chunk = AudioChunkEntity(
+            id = UUID.randomUUID().toString(),
+            meetingId = meetingId,
+            sequenceIndex = sequenceIndex,
+            filePath = file.absolutePath,
+            startOffsetMillis = startOffsetMillis,
+            durationMillis = durationMillis,
+            fileSizeBytes = file.length(),
+            status = if (shouldSkip) ChunkStatus.SKIPPED_SILENT else ChunkStatus.QUEUED,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        dao.insertChunk(chunk)
+        if (!shouldSkip) {
+            triggerBackgroundProcessing()
+        }
+        return chunk
+    }
+
+    suspend fun markRecordingStoppedAndFinalize(meetingId: String, finalDurationMillis: Long) {
+        val now = System.currentTimeMillis()
+        dao.updateMeetingDuration(meetingId, finalDurationMillis, now)
+        val chunks = dao.getChunksForMeeting(meetingId)
+        if (chunks.isEmpty()) {
+            dao.updateMeetingStatus(
+                meetingId = meetingId,
+                status = MeetingStatus.ATTENTION_NEEDED,
+                lastError = "No audio segment was captured.",
+                updatedAt = now
+            )
+            return
+        }
+        // If every single chunk was marked silent, fall back to processing the last one so the user gets output.
+        if (chunks.all { it.status == ChunkStatus.SKIPPED_SILENT }) {
+            val last = chunks.last()
+            dao.updateChunk(last.copy(status = ChunkStatus.QUEUED, updatedAtMillis = now))
+        }
+        dao.updateMeetingStatus(
+            meetingId = meetingId,
+            status = MeetingStatus.FINALIZING,
+            lastError = null,
+            updatedAt = now
+        )
+        triggerBackgroundProcessing()
+    }
+
+    fun triggerBackgroundProcessing() {
+        repoScope.launch {
+            val allSucceeded = processPendingQueue()
+            if (!allSucceeded) {
+                scheduleOfflineRetryWorker()
+            }
+        }
+    }
+
+    // Runs sequentially under a mutex so live uploads and WorkManager retries never double-send the same chunk.
+    suspend fun processPendingQueue(): Boolean = processingMutex.withLock {
+        val apiKey = apiKeyVault.getApiKey()
+        val settings = settingsStore.getCurrentSettings()
+        var encounteredFailure = false
+
+        val pendingChunks = dao.getPendingOrFailedChunks()
+        for (chunk in pendingChunks) {
+            if (apiKey.isBlank()) {
+                markChunkFailed(chunk, "Google AI Studio API key is not set.")
+                encounteredFailure = true
+                continue
+            }
+            val meeting = dao.getMeeting(chunk.meetingId) ?: continue
+            val success = processSingleChunk(chunk, meeting, apiKey, settings.modelId)
+            if (!success) {
+                encounteredFailure = true
+            }
+        }
+
+        val meetingsToFinalize = dao.getMeetingsAwaitingSummary()
+        for (meeting in meetingsToFinalize) {
+            val chunks = dao.getChunksForMeeting(meeting.id)
+            if (chunks.isEmpty()) continue
+            val hasUnfinished = chunks.any { it.status == ChunkStatus.QUEUED || it.status == ChunkStatus.PROCESSING }
+            val hasFailed = chunks.any { it.status == ChunkStatus.FAILED }
+            when {
+                hasUnfinished -> continue
+                hasFailed -> {
+                    val firstError = chunks.firstOrNull { it.status == ChunkStatus.FAILED }?.errorMessage
+                    dao.updateMeetingStatus(
+                        meetingId = meeting.id,
+                        status = MeetingStatus.ATTENTION_NEEDED,
+                        lastError = firstError,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    encounteredFailure = true
+                }
+                else -> {
+                    val merged = finalizeMeetingSummaryInternal(meeting, chunks, apiKey, settings.modelId)
+                    if (!merged) encounteredFailure = true
+                }
+            }
+        }
+
+        !encounteredFailure
+    }
+
+    suspend fun retryMeetingProcessing(meetingId: String) {
+        val chunks = dao.getChunksForMeeting(meetingId)
+        val now = System.currentTimeMillis()
+        for (chunk in chunks) {
+            if (chunk.status == ChunkStatus.FAILED) {
+                dao.updateChunk(
+                    chunk.copy(
+                        status = ChunkStatus.QUEUED,
+                        errorMessage = null,
+                        updatedAtMillis = now
+                    )
+                )
+            }
+        }
+        dao.updateMeetingStatus(
+            meetingId = meetingId,
+            status = MeetingStatus.FINALIZING,
+            lastError = null,
+            updatedAt = now
+        )
+        triggerBackgroundProcessing()
+    }
+
+    suspend fun retrySingleChunk(chunkId: String) {
+        val chunk = dao.getChunk(chunkId) ?: return
+        dao.updateChunk(
+            chunk.copy(
+                status = ChunkStatus.QUEUED,
+                errorMessage = null,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        val meeting = dao.getMeeting(chunk.meetingId)
+        if (meeting != null && meeting.status != MeetingStatus.RECORDING) {
+            dao.updateMeetingStatus(
+                meetingId = meeting.id,
+                status = MeetingStatus.FINALIZING,
+                lastError = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        triggerBackgroundProcessing()
+    }
+
+    suspend fun regenerateSummary(meetingId: String, templateOverride: MeetingTemplate? = null) {
+        val meeting = dao.getMeeting(meetingId) ?: return
+        if (templateOverride != null) {
+            dao.updateMeetingTemplate(meetingId, templateOverride, System.currentTimeMillis())
+        }
+        val chunks = dao.getChunksForMeeting(meetingId)
+        if (chunks.none { it.status == ChunkStatus.DONE }) {
+            retryMeetingProcessing(meetingId)
+            return
+        }
+        dao.updateMeetingStatus(
+            meetingId = meeting.id,
+            status = MeetingStatus.FINALIZING,
+            lastError = null,
+            updatedAt = System.currentTimeMillis()
+        )
+        triggerBackgroundProcessing()
+    }
+
+    suspend fun askMeetingQuestion(meetingId: String, question: String): Result<MeetingQaEntity> {
+        val cleaned = question.trim()
+        if (cleaned.isEmpty()) return Result.failure(IllegalArgumentException("Question is empty"))
+        val apiKey = apiKeyVault.getApiKey()
+        if (apiKey.isBlank()) {
+            return Result.failure(IllegalStateException("Google AI Studio API key is not set."))
+        }
+        val details = dao.getMeetingDetails(meetingId)
+            ?: return Result.failure(IllegalStateException("Meeting not found"))
+        val settings = settingsStore.getCurrentSettings()
+        val prompt = GeminiPrompts.buildAskMeetingPrompt(
+            details = details,
+            question = cleaned,
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage
+        )
+
+        return runCatching {
+            val callResult = geminiApiClient.askMeetingQuestion(
+                apiKey = apiKey,
+                modelId = settings.modelId,
+                prompt = prompt
+            )
+            recordTokenUsage(meetingId, settings.modelId, TokenOperation.QA, callResult.usage)
+            val entity = MeetingQaEntity(
+                id = UUID.randomUUID().toString(),
+                meetingId = meetingId,
+                question = cleaned,
+                answer = callResult.value.trim(),
+                createdAtMillis = System.currentTimeMillis()
+            )
+            dao.insertQa(entity)
+            entity
+        }
+    }
+
+    suspend fun addActionItem(
+        meetingId: String,
+        description: String,
+        owner: String,
+        dueHint: String
+    ) {
+        val cleaned = description.trim()
+        if (cleaned.isEmpty()) return
+        val nextOrder = dao.nextActionItemSortOrder(meetingId)
+        dao.insertActionItem(
+            ActionItemEntity(
+                id = UUID.randomUUID().toString(),
+                meetingId = meetingId,
+                description = cleaned,
+                owner = owner.trim(),
+                dueHint = dueHint.trim(),
+                isCompleted = false,
+                sortOrder = nextOrder
+            )
+        )
+    }
+
+    suspend fun updateActionItem(item: ActionItemEntity) {
+        dao.updateActionItem(item)
+    }
+
+    suspend fun deleteActionItem(actionItemId: String) {
+        ActionReminderScheduler.cancel(context, actionItemId)
+        dao.deleteActionItem(actionItemId)
+    }
+
+    suspend fun toggleActionItem(actionItemId: String, completed: Boolean) {
+        dao.setActionItemCompleted(actionItemId, completed)
+        if (completed) {
+            ActionReminderScheduler.cancel(context, actionItemId)
+        }
+    }
+
+    suspend fun scheduleActionItemReminder(
+        actionItem: ActionItemEntity,
+        meetingTitle: String,
+        triggerAtMillis: Long
+    ) {
+        dao.setActionItemReminder(actionItem.id, triggerAtMillis)
+        ActionReminderScheduler.schedule(
+            context = context,
+            actionItemId = actionItem.id,
+            taskDescription = actionItem.description,
+            meetingTitle = meetingTitle,
+            triggerAtMillis = triggerAtMillis
+        )
+    }
+
+    suspend fun clearActionItemReminder(actionItemId: String) {
+        dao.setActionItemReminder(actionItemId, null)
+        ActionReminderScheduler.cancel(context, actionItemId)
+    }
+
+    suspend fun deleteMeeting(meetingId: String) {
+        val details = dao.getMeetingDetails(meetingId)
+        details?.actionItems?.forEach { item ->
+            ActionReminderScheduler.cancel(context, item.id)
+        }
+        details?.chunks?.forEach { chunk ->
+            runCatching { File(chunk.filePath).delete() }
+        }
+        dao.deleteMeeting(meetingId)
+    }
+
+    suspend fun testApiConnection(apiKey: String, modelId: String): ConnectionCheckResult =
+        geminiApiClient.testConnection(apiKey, modelId)
+
+    fun formatMeetingAsMarkdown(details: MeetingWithDetails): String =
+        SummaryMarkdownFormatter.format(details)
+
+    suspend fun exportMarkdown(uri: Uri, details: MeetingWithDetails) {
+        EditorialExporter.writeMarkdownToUri(context, uri, details)
+    }
+
+    suspend fun exportEditorialPdf(uri: Uri, details: MeetingWithDetails) {
+        EditorialExporter.writeEditorialPdfToUri(context, uri, details)
+    }
+
+    suspend fun exportEncryptedBackup(uri: Uri, passphrase: String): Int =
+        EncryptedBackupManager.exportToUri(context, uri, dao, passphrase)
+
+    suspend fun restoreEncryptedBackup(uri: Uri, passphrase: String): Int =
+        EncryptedBackupManager.restoreFromUri(context, uri, dao, passphrase)
+
+    private suspend fun processSingleChunk(
+        chunk: AudioChunkEntity,
+        meeting: MeetingEntity,
+        apiKey: String,
+        modelId: String
+    ): Boolean {
+        val file = File(chunk.filePath)
+        if (!file.exists() || file.length() == 0L) {
+            markChunkFailed(chunk, "Audio file for segment #${chunk.sequenceIndex} is unavailable.")
+            return false
+        }
+
+        val now = System.currentTimeMillis()
+        dao.updateChunk(
+            chunk.copy(
+                status = ChunkStatus.PROCESSING,
+                attempts = chunk.attempts + 1,
+                errorMessage = null,
+                updatedAtMillis = now
+            )
+        )
+
+        val settings = settingsStore.getCurrentSettings()
+        val prompt = GeminiPrompts.buildChunkExtractionPrompt(
+            meetingTitle = meeting.title,
+            chunkIndex = chunk.sequenceIndex,
+            startOffsetFormatted = formatTimestamp(chunk.startOffsetMillis),
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage,
+            glossaryTerms = settings.glossaryTerms
+        )
+
+        return runCatching {
+            val callResult = geminiApiClient.analyzeAudioChunk(
+                apiKey = apiKey,
+                modelId = modelId,
+                audioFile = file,
+                prompt = prompt
+            )
+            recordTokenUsage(meeting.id, modelId, TokenOperation.CHUNK, callResult.usage)
+            val extracted = callResult.value
+            val preview = extracted.summaryNotes
+                .ifBlank { extracted.transcript }
+                .take(220)
+            dao.updateChunk(
+                chunk.copy(
+                    status = ChunkStatus.DONE,
+                    extractedJson = json.encodeToString(extracted),
+                    transcriptPreview = preview,
+                    errorMessage = null,
+                    attempts = chunk.attempts + 1,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+            true
+        }.getOrElse { error ->
+            markChunkFailed(chunk, error.localizedMessage ?: "Failed to analyze chunk")
+            false
+        }
+    }
+
+    private suspend fun finalizeMeetingSummaryInternal(
+        meeting: MeetingEntity,
+        chunks: List<AudioChunkEntity>,
+        apiKey: String,
+        modelId: String
+    ): Boolean {
+        if (apiKey.isBlank()) {
+            dao.updateMeetingStatus(
+                meetingId = meeting.id,
+                status = MeetingStatus.ATTENTION_NEEDED,
+                lastError = "Google AI Studio API key is not set.",
+                updatedAt = System.currentTimeMillis()
+            )
+            return false
+        }
+
+        val extracts = chunks.sortedBy { it.sequenceIndex }.mapNotNull { chunk ->
+            val raw = chunk.extractedJson ?: return@mapNotNull null
+            val payload = runCatching { json.decodeFromString<ChunkExtractionPayload>(raw) }.getOrNull()
+                ?: return@mapNotNull null
+            chunk.sequenceIndex to payload
+        }
+
+        if (extracts.isEmpty()) {
+            dao.updateMeetingStatus(
+                meetingId = meeting.id,
+                status = MeetingStatus.ATTENTION_NEEDED,
+                lastError = "No extracted segment notes available to summarize.",
+                updatedAt = System.currentTimeMillis()
+            )
+            return false
+        }
+
+        val settings = settingsStore.getCurrentSettings()
+        val bookmarks = dao.getBookmarksForMeeting(meeting.id)
+        val prompt = GeminiPrompts.buildFinalMergePrompt(
+            meetingTitle = meeting.title,
+            template = meeting.template,
+            chunkExtracts = extracts,
+            bookmarks = bookmarks,
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage,
+            glossaryTerms = settings.glossaryTerms
+        )
+
+        return runCatching {
+            val callResult = geminiApiClient.mergeMeetingSummary(
+                apiKey = apiKey,
+                modelId = modelId,
+                prompt = prompt
+            )
+            recordTokenUsage(meeting.id, modelId, TokenOperation.SUMMARY, callResult.usage)
+            val finalSummary = callResult.value
+
+            val shouldAdoptSuggestedTitle = isGenericMeetingTitle(meeting.title) &&
+                finalSummary.suggestedTitle.isNotBlank()
+            val resolvedTitle = if (shouldAdoptSuggestedTitle) {
+                finalSummary.suggestedTitle.trim()
+            } else {
+                meeting.title
+            }
+
+            val actionEntities = finalSummary.actionItems
+                .filter { it.description.isNotBlank() }
+                .mapIndexed { idx, item ->
+                    ActionItemEntity(
+                        id = UUID.randomUUID().toString(),
+                        meetingId = meeting.id,
+                        description = item.description.trim(),
+                        owner = item.owner.trim(),
+                        dueHint = item.dueHint.trim(),
+                        isCompleted = false,
+                        sortOrder = idx
+                    )
+                }
+
+            val updatedMeeting = meeting.copy(
+                title = resolvedTitle,
+                overview = finalSummary.overview.trim(),
+                decisions = finalSummary.decisions.map { it.trim() }.filter { it.isNotEmpty() },
+                status = MeetingStatus.COMPLETED,
+                modelUsed = modelId,
+                lastError = null,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+
+            dao.replaceSummaryAndActionItems(updatedMeeting, actionEntities)
+
+            if (!settings.keepAudioFiles) {
+                chunks.forEach { chunk ->
+                    runCatching { File(chunk.filePath).delete() }
+                }
+            }
+            true
+        }.getOrElse { error ->
+            dao.updateMeetingStatus(
+                meetingId = meeting.id,
+                status = MeetingStatus.ATTENTION_NEEDED,
+                lastError = error.localizedMessage ?: "Failed to generate final summary",
+                updatedAt = System.currentTimeMillis()
+            )
+            false
+        }
+    }
+
+    private suspend fun recordTokenUsage(
+        meetingId: String?,
+        modelId: String,
+        operation: TokenOperation,
+        report: TokenUsageReport
+    ) {
+        if (report.totalTokens <= 0 && report.promptTokens <= 0 && report.outputTokens <= 0) return
+        dao.insertTokenUsage(
+            TokenUsageEntity(
+                id = UUID.randomUUID().toString(),
+                meetingId = meetingId,
+                modelId = modelId,
+                operation = operation,
+                promptTokens = report.promptTokens,
+                outputTokens = report.outputTokens,
+                totalTokens = report.totalTokens,
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private suspend fun markChunkFailed(chunk: AudioChunkEntity, message: String) {
+        dao.updateChunk(
+            chunk.copy(
+                status = ChunkStatus.FAILED,
+                errorMessage = message,
+                attempts = chunk.attempts + 1,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun scheduleOfflineRetryWorker() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<ChunkSyncWorker>()
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            CHUNK_SYNC_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
+    companion object {
+        private const val CHUNK_SYNC_WORK_NAME = "meetary_chunk_sync"
+
+        internal fun startOfCurrentMonthMillis(): Long {
+            val cal = Calendar.getInstance()
+            cal.set(Calendar.DAY_OF_MONTH, 1)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
+
+        internal fun isGenericMeetingTitle(title: String): Boolean {
+            val normalized = title.trim().lowercase()
+            return normalized.isEmpty() ||
+                normalized == "rapat" ||
+                normalized == "meeting" ||
+                normalized.startsWith("rapat ") ||
+                normalized.startsWith("meeting ")
+        }
+
+        fun formatTimestamp(millis: Long): String {
+            val totalSeconds = (millis / 1000L).coerceAtLeast(0L)
+            val hours = totalSeconds / 3600
+            val minutes = (totalSeconds % 3600) / 60
+            val seconds = totalSeconds % 60
+            return if (hours > 0) {
+                "%02d:%02d:%02d".format(hours, minutes, seconds)
+            } else {
+                "%02d:%02d".format(minutes, seconds)
+            }
+        }
+    }
+}
+
+object SummaryMarkdownFormatter {
+    fun format(details: MeetingWithDetails): String = buildString {
+        appendLine("# ${details.meeting.title}")
+        if (details.meeting.projectTag.isNotBlank()) {
+            appendLine("Project: ${details.meeting.projectTag}")
+        }
+        appendLine()
+        if (details.meeting.overview.isNotBlank()) {
+            appendLine("## Ikhtisar / Overview")
+            appendLine(details.meeting.overview)
+            appendLine()
+        }
+        if (details.meeting.decisions.isNotEmpty()) {
+            appendLine("## Keputusan Utama / Key Decisions")
+            details.meeting.decisions.forEachIndexed { idx, decision ->
+                appendLine("${idx + 1}. $decision")
+            }
+            appendLine()
+        }
+        if (details.actionItems.isNotEmpty()) {
+            appendLine("## Action Items")
+            details.actionItems.sortedBy { it.sortOrder }.forEach { item ->
+                val mark = if (item.isCompleted) "x" else " "
+                val meta = listOf(item.owner, item.dueHint)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                val suffix = if (meta.isNotBlank()) " ($meta)" else ""
+                appendLine("- [$mark] ${item.description}$suffix")
+            }
+            appendLine()
+        }
+        if (details.bookmarks.isNotEmpty()) {
+            appendLine("## Momen Ditandai / Bookmarks")
+            details.bookmarks.sortedBy { it.offsetMillis }.forEach { bm ->
+                val ts = MeetingRepository.formatTimestamp(bm.offsetMillis)
+                appendLine("- [$ts] ${bm.note.ifBlank { "Marked moment" }}")
+            }
+        }
+    }.trim()
+}

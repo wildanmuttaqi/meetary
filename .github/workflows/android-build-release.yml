@@ -1,0 +1,92 @@
+name: Android Build & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag name to publish a GitHub Release (e.g. v1.1.1)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Test & Build Meetary APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests and assemble debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Prepare APK artifacts
+        id: version
+        run: |
+          mkdir -p dist
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            TAG="${{ inputs.release_tag }}"
+          else
+            TAG="main-${GITHUB_SHA::7}"
+          fi
+          APK_NAME="Meetary-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_NAME}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meetary-APK-${{ steps.version.outputs.tag }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Upload JUnit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Meetary ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            Installable Android APK for **Meetary** (`com.atol.meetary`).
+
+            ### Highlights
+            - Chunked microphone recording foreground service with automatic silence detection and background Gemini processing
+            - External audio file import (M4A, MP3, WAV, OGG, FLAC)
+            - Structured editorial summaries (Overview, Key Decisions, interactive Action Items), full searchable transcript, Ask Meeting Q&A, bookmarks, and summary templates
+            - Markdown and Warm Paper editorial PDF export, calendar integration, task reminders, project tags, and cross-meeting Open Tasks view
+            - Encrypted Google AI Studio API key (Android Keystore), real Gemini token usage tracking, biometric app lock, and portable encrypted local backup (`.meetary.enc`)
+            - Warm Paper Light and Warm Charcoal Dark themes with Indonesian and English UI
+          files: |
+            dist/${{ steps.version.outputs.apk_name }}

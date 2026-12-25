@@ -1,0 +1,204 @@
+package com.atol.meetary.ui.detail
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.atol.meetary.AppContainer
+import com.atol.meetary.data.local.ActionItemEntity
+import com.atol.meetary.data.local.MeetingTemplate
+import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.recording.ChunkPlaybackState
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface DetailUiState {
+    data object Loading : DetailUiState
+    data object NotFound : DetailUiState
+    data class Ready(val details: MeetingWithDetails) : DetailUiState
+}
+
+sealed interface DetailNavEvent {
+    data object Deleted : DetailNavEvent
+    data class ShowMessage(val message: String) : DetailNavEvent
+}
+
+class DetailViewModel(
+    private val meetingId: String,
+    private val container: AppContainer
+) : ViewModel() {
+
+    private val navEventsChannel = Channel<DetailNavEvent>(Channel.BUFFERED)
+    val navEvents = navEventsChannel.receiveAsFlow()
+
+    private val _isAskingQuestion = MutableStateFlow(false)
+    val isAskingQuestion: StateFlow<Boolean> = _isAskingQuestion.asStateFlow()
+
+    private val _askError = MutableStateFlow<String?>(null)
+    val askError: StateFlow<String?> = _askError.asStateFlow()
+
+    val playbackState: StateFlow<ChunkPlaybackState> = container.chunkAudioPlayer.state
+
+    val uiState: StateFlow<DetailUiState> = container.repository
+        .observeMeetingDetails(meetingId)
+        .map { details ->
+            if (details == null) DetailUiState.NotFound else DetailUiState.Ready(details)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DetailUiState.Loading
+        )
+
+    fun toggleActionItem(actionItemId: String, completed: Boolean) {
+        viewModelScope.launch {
+            container.repository.toggleActionItem(actionItemId, completed)
+        }
+    }
+
+    fun addActionItem(description: String, owner: String, dueHint: String) {
+        viewModelScope.launch {
+            container.repository.addActionItem(meetingId, description, owner, dueHint)
+        }
+    }
+
+    fun deleteActionItem(actionItemId: String) {
+        viewModelScope.launch {
+            container.repository.deleteActionItem(actionItemId)
+        }
+    }
+
+    fun scheduleReminder(item: ActionItemEntity, meetingTitle: String, triggerAtMillis: Long) {
+        viewModelScope.launch {
+            container.repository.scheduleActionItemReminder(item, meetingTitle, triggerAtMillis)
+        }
+    }
+
+    fun clearReminder(actionItemId: String) {
+        viewModelScope.launch {
+            container.repository.clearActionItemReminder(actionItemId)
+        }
+    }
+
+    fun renameMeeting(newTitle: String) {
+        viewModelScope.launch {
+            container.repository.updateMeetingTitle(meetingId, newTitle)
+        }
+    }
+
+    fun updateProjectTag(tag: String) {
+        viewModelScope.launch {
+            container.repository.updateMeetingProjectTag(meetingId, tag)
+        }
+    }
+
+    fun updateOverview(overview: String) {
+        viewModelScope.launch {
+            container.repository.updateMeetingOverview(meetingId, overview)
+        }
+    }
+
+    fun updateDecisions(rawLines: String) {
+        viewModelScope.launch {
+            val list = rawLines.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            container.repository.updateMeetingDecisions(meetingId, list)
+        }
+    }
+
+    fun deleteBookmark(bookmarkId: String) {
+        viewModelScope.launch {
+            container.repository.deleteBookmark(bookmarkId)
+        }
+    }
+
+    fun retryAllFailed() {
+        viewModelScope.launch {
+            container.repository.retryMeetingProcessing(meetingId)
+        }
+    }
+
+    fun retryChunk(chunkId: String) {
+        viewModelScope.launch {
+            container.repository.retrySingleChunk(chunkId)
+        }
+    }
+
+    fun regenerateSummary(template: MeetingTemplate? = null) {
+        viewModelScope.launch {
+            container.repository.regenerateSummary(meetingId, template)
+        }
+    }
+
+    fun askQuestion(question: String) {
+        if (_isAskingQuestion.value || question.isBlank()) return
+        viewModelScope.launch {
+            _isAskingQuestion.value = true
+            _askError.value = null
+            container.repository.askMeetingQuestion(meetingId, question)
+                .onFailure { error ->
+                    _askError.value = error.localizedMessage ?: "Failed to answer question"
+                }
+            _isAskingQuestion.value = false
+        }
+    }
+
+    fun togglePlayChunk(chunkId: String, filePath: String) {
+        container.chunkAudioPlayer.togglePlayChunk(chunkId, filePath)
+    }
+
+    fun stopAudioPlayback() {
+        container.chunkAudioPlayer.stop()
+    }
+
+    fun exportMarkdown(uri: Uri, details: MeetingWithDetails, successMsg: String) {
+        viewModelScope.launch {
+            runCatching { container.repository.exportMarkdown(uri, details) }
+                .onSuccess { navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg)) }
+                .onFailure { err ->
+                    navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "Export failed"))
+                }
+        }
+    }
+
+    fun exportPdf(uri: Uri, details: MeetingWithDetails, successMsg: String) {
+        viewModelScope.launch {
+            runCatching { container.repository.exportEditorialPdf(uri, details) }
+                .onSuccess { navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg)) }
+                .onFailure { err ->
+                    navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "PDF export failed"))
+                }
+        }
+    }
+
+    fun deleteMeeting() {
+        viewModelScope.launch {
+            container.chunkAudioPlayer.stop()
+            container.repository.deleteMeeting(meetingId)
+            navEventsChannel.send(DetailNavEvent.Deleted)
+        }
+    }
+
+    fun formatShareText(details: MeetingWithDetails): String =
+        container.repository.formatMeetingAsMarkdown(details)
+
+    override fun onCleared() {
+        container.chunkAudioPlayer.stop()
+        super.onCleared()
+    }
+
+    class Factory(
+        private val meetingId: String,
+        private val container: AppContainer
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            DetailViewModel(meetingId, container) as T
+    }
+}

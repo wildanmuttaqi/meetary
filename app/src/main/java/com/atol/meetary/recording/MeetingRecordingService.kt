@@ -1,0 +1,401 @@
+package com.atol.meetary.recording
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import com.atol.meetary.MainActivity
+import com.atol.meetary.MeetaryApp
+import com.atol.meetary.R
+import com.atol.meetary.data.local.MeetingTemplate
+import com.atol.meetary.data.repository.MeetingRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class MeetingRecordingService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var recorder: ChunkedAudioRecorder
+
+    private var tickerJob: Job? = null
+    private var activeMeetingId: String? = null
+    private var activeMeetingTitle: String = ""
+    private var isPaused: Boolean = false
+    private var totalElapsedMillis: Long = 0L
+    private var chunkSequenceIndex: Int = 1
+    private var chunkStartOffsetMillis: Long = 0L
+    private var chunkElapsedMillis: Long = 0L
+    private var chunkTargetMillis: Long = 120_000L
+    private var isRotatingChunk: Boolean = false
+
+    private var chunkPeakAmplitude: Float = 0f
+    private var chunkVoicedSamples: Int = 0
+    private var chunkTotalSamples: Int = 0
+
+    private val container get() = (application as MeetaryApp).container
+    private val controller get() = container.recordingController
+    private val repository get() = container.repository
+
+    override fun onCreate() {
+        super.onCreate()
+        recorder = ChunkedAudioRecorder(this)
+        ensureNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val requestedTitle = intent.getStringExtra(EXTRA_MEETING_TITLE).orEmpty()
+                val projectTag = intent.getStringExtra(EXTRA_PROJECT_TAG).orEmpty()
+                val templateRaw = intent.getStringExtra(EXTRA_TEMPLATE)
+                val template = templateRaw?.let {
+                    runCatching { MeetingTemplate.valueOf(it) }.getOrNull()
+                }
+                handleStart(requestedTitle, projectTag, template)
+            }
+            ACTION_PAUSE -> handlePause()
+            ACTION_RESUME -> handleResume()
+            ACTION_FLUSH_CHUNK -> serviceScope.launch { rotateChunk(continueNext = true) }
+            ACTION_STOP -> handleStop()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        tickerJob?.cancel()
+        recorder.releaseSafely()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun handleStart(
+        requestedTitle: String,
+        projectTag: String,
+        template: MeetingTemplate?
+    ) {
+        if (activeMeetingId != null) return
+
+        serviceScope.launch {
+            val settings = container.settingsStore.getCurrentSettings()
+            chunkTargetMillis = settings.chunkDurationMinutes * 60_000L
+
+            val meeting = repository.createMeetingSession(
+                initialTitle = requestedTitle,
+                projectTag = projectTag,
+                template = template
+            )
+            activeMeetingId = meeting.id
+            activeMeetingTitle = meeting.title
+            isPaused = false
+            totalElapsedMillis = 0L
+            chunkSequenceIndex = 1
+            chunkStartOffsetMillis = 0L
+            chunkElapsedMillis = 0L
+            resetChunkSilenceCounters()
+
+            val startResult = runCatching {
+                recorder.startSegment(meeting.id, chunkSequenceIndex)
+            }
+
+            if (startResult.isFailure) {
+                val message = startResult.exceptionOrNull()?.localizedMessage ?: "Failed to start microphone"
+                activeMeetingId = null
+                controller.updateState {
+                    it.copy(isActive = false, errorMessage = message)
+                }
+                stopSelf()
+                return@launch
+            }
+
+            startForegroundCompat(buildNotification())
+
+            controller.updateState {
+                RecordingSessionState(
+                    isActive = true,
+                    isPaused = false,
+                    meetingId = meeting.id,
+                    meetingTitle = meeting.title,
+                    elapsedMillis = 0L,
+                    currentChunkIndex = 1,
+                    currentChunkElapsedMillis = 0L,
+                    chunkTargetMillis = chunkTargetMillis,
+                    amplitudeBars = List(28) { 0.08f },
+                    errorMessage = null,
+                    lastCompletedMeetingId = null
+                )
+            }
+
+            startTicker()
+        }
+    }
+
+    private fun handlePause() {
+        if (activeMeetingId == null || isPaused) return
+        isPaused = true
+        recorder.pause()
+        controller.updateState { it.copy(isPaused = true) }
+        updateNotification()
+    }
+
+    private fun handleResume() {
+        if (activeMeetingId == null || !isPaused) return
+        isPaused = false
+        recorder.resume()
+        controller.updateState { it.copy(isPaused = false) }
+        updateNotification()
+    }
+
+    private fun handleStop() {
+        val meetingId = activeMeetingId ?: run {
+            stopSelf()
+            return
+        }
+        tickerJob?.cancel()
+        tickerJob = null
+
+        serviceScope.launch {
+            rotateChunk(continueNext = false)
+            repository.markRecordingStoppedAndFinalize(meetingId, totalElapsedMillis)
+            activeMeetingId = null
+            isPaused = false
+            controller.updateState {
+                RecordingSessionState(
+                    isActive = false,
+                    lastCompletedMeetingId = meetingId
+                )
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = serviceScope.launch {
+            var notificationTick = 0
+            while (isActive && activeMeetingId != null) {
+                delay(TICK_INTERVAL_MS)
+                if (!isPaused && !isRotatingChunk) {
+                    totalElapsedMillis += TICK_INTERVAL_MS
+                    chunkElapsedMillis += TICK_INTERVAL_MS
+                    val amp = recorder.readNormalizedAmplitude()
+
+                    chunkTotalSamples += 1
+                    if (amp > chunkPeakAmplitude) chunkPeakAmplitude = amp
+                    if (amp >= VOICED_AMPLITUDE_THRESHOLD) chunkVoicedSamples += 1
+
+                    controller.updateState { state ->
+                        val updatedBars = (state.amplitudeBars.drop(1) + amp)
+                        state.copy(
+                            elapsedMillis = totalElapsedMillis,
+                            currentChunkIndex = chunkSequenceIndex,
+                            currentChunkElapsedMillis = chunkElapsedMillis,
+                            amplitudeBars = updatedBars
+                        )
+                    }
+
+                    notificationTick++
+                    if (notificationTick % 10 == 0) {
+                        updateNotification()
+                        activeMeetingId?.let { id ->
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.updateMeetingDuration(id, totalElapsedMillis)
+                            }
+                        }
+                    }
+
+                    if (chunkElapsedMillis >= chunkTargetMillis) {
+                        rotateChunk(continueNext = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun rotateChunk(continueNext: Boolean) {
+        val meetingId = activeMeetingId ?: return
+        if (isRotatingChunk) return
+        isRotatingChunk = true
+        try {
+            val capturedDuration = chunkElapsedMillis
+            val capturedOffset = chunkStartOffsetMillis
+            val capturedIndex = chunkSequenceIndex
+            val voicedRatio = if (chunkTotalSamples > 0) {
+                chunkVoicedSamples.toFloat() / chunkTotalSamples.toFloat()
+            } else {
+                1f
+            }
+            val chunkLooksSilent = chunkTotalSamples >= 25 &&
+                chunkPeakAmplitude < SILENCE_PEAK_THRESHOLD &&
+                voicedRatio < SILENCE_VOICED_RATIO_LIMIT
+            val finishedFile = recorder.stopSegment()
+
+            if (finishedFile != null && capturedDuration >= MIN_CHUNK_DURATION_MS) {
+                repository.enqueueRecordedChunk(
+                    meetingId = meetingId,
+                    sequenceIndex = capturedIndex,
+                    file = finishedFile,
+                    startOffsetMillis = capturedOffset,
+                    durationMillis = capturedDuration,
+                    isSilent = chunkLooksSilent
+                )
+            }
+
+            if (continueNext && activeMeetingId != null) {
+                chunkSequenceIndex += 1
+                chunkStartOffsetMillis = totalElapsedMillis
+                chunkElapsedMillis = 0L
+                resetChunkSilenceCounters()
+                val restart = runCatching {
+                    recorder.startSegment(meetingId, chunkSequenceIndex)
+                }
+                if (restart.isFailure) {
+                    controller.updateState {
+                        it.copy(errorMessage = restart.exceptionOrNull()?.localizedMessage ?: "Audio segment rotation failed")
+                    }
+                    handleStop()
+                    return
+                }
+                if (isPaused) {
+                    recorder.pause()
+                }
+                controller.updateState {
+                    it.copy(
+                        currentChunkIndex = chunkSequenceIndex,
+                        currentChunkElapsedMillis = 0L
+                    )
+                }
+                updateNotification()
+            }
+        } finally {
+            isRotatingChunk = false
+        }
+    }
+
+    private fun resetChunkSilenceCounters() {
+        chunkPeakAmplitude = 0f
+        chunkVoicedSamples = 0
+        chunkTotalSamples = 0
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val pauseOrResumeAction = if (isPaused) {
+            NotificationCompat.Action.Builder(
+                android.R.drawable.ic_media_play,
+                "Resume",
+                servicePendingIntent(ACTION_RESUME, 1)
+            ).build()
+        } else {
+            NotificationCompat.Action.Builder(
+                android.R.drawable.ic_media_pause,
+                "Pause",
+                servicePendingIntent(ACTION_PAUSE, 2)
+            ).build()
+        }
+
+        val stopAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Stop",
+            servicePendingIntent(ACTION_STOP, 3)
+        ).build()
+
+        val statusLabel = if (isPaused) "Paused" else "Recording"
+        val elapsedLabel = MeetingRepository.formatTimestamp(totalElapsedMillis)
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(activeMeetingTitle.ifBlank { getString(R.string.app_name) })
+            .setContentText("$statusLabel  $elapsedLabel  Chunk #$chunkSequenceIndex")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .addAction(pauseOrResumeAction)
+            .addAction(stopAction)
+            .build()
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, MeetingRecordingService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.notification_channel_desc)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    companion object {
+        const val ACTION_START = "com.atol.meetary.action.START"
+        const val ACTION_PAUSE = "com.atol.meetary.action.PAUSE"
+        const val ACTION_RESUME = "com.atol.meetary.action.RESUME"
+        const val ACTION_FLUSH_CHUNK = "com.atol.meetary.action.FLUSH_CHUNK"
+        const val ACTION_STOP = "com.atol.meetary.action.STOP"
+        const val EXTRA_MEETING_TITLE = "extra_meeting_title"
+        const val EXTRA_PROJECT_TAG = "extra_project_tag"
+        const val EXTRA_TEMPLATE = "extra_template"
+
+        private const val CHANNEL_ID = "meetary_recording_channel"
+        private const val NOTIFICATION_ID = 4201
+        private const val TICK_INTERVAL_MS = 100L
+        private const val MIN_CHUNK_DURATION_MS = 800L
+        private const val VOICED_AMPLITUDE_THRESHOLD = 0.22f
+        private const val SILENCE_PEAK_THRESHOLD = 0.25f
+        private const val SILENCE_VOICED_RATIO_LIMIT = 0.03f
+    }
+}
