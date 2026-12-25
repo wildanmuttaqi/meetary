@@ -118,6 +118,7 @@ object GeminiPrompts {
             Rules:
             - $langInstruction
             - Do not invent facts, names, dates, or decisions that were not spoken.
+            - Never repeat syllables, hyphenated fragments, or words in a loop; if speech becomes unclear or silent, end that sentence cleanly.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
         """.trimIndent()
@@ -299,7 +300,7 @@ object GeminiPrompts {
 
     fun parseChunkExtraction(rawText: String): ChunkExtractionPayload {
         val cleaned = extractJsonObject(rawText)
-        return runCatching {
+        val parsed = runCatching {
             lenientJson.decodeFromString<ChunkExtractionPayload>(cleaned)
         }.getOrElse {
             ChunkExtractionPayload(
@@ -307,6 +308,20 @@ object GeminiPrompts {
                 summaryNotes = rawText.trim().take(1200)
             )
         }
+        return parsed.copy(
+            transcript = collapseRepetitionLoops(parsed.transcript),
+            summaryNotes = collapseRepetitionLoops(parsed.summaryNotes)
+        )
+    }
+
+    // Detects and collapses pathological LLM token loops (e.g. "se- se- se- se- se-...").
+    internal fun collapseRepetitionLoops(raw: String): String {
+        val text = raw.trim()
+        if (text.length < 24) return text
+        // Collapse any 1 to 24 char token/phrase repeated 5+ consecutive times (with optional spaces).
+        val repeatedUnit = Regex("""(\S(?:\s?\S){0,22}?)(?:\s+\1){4,}""", RegexOption.IGNORE_CASE)
+        val collapsed = repeatedUnit.replace(text) { match -> match.groupValues[1] }
+        return collapsed.replace(Regex("""\s{2,}"""), " ").trim()
     }
 
     fun parseChunkExtractionOrNull(rawJson: String?): ChunkExtractionPayload? {

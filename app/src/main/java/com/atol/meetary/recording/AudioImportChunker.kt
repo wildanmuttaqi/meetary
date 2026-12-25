@@ -2,7 +2,6 @@ package com.atol.meetary.recording
 
 import android.content.Context
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -11,8 +10,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.ceil
 
 data class ImportedChunkSegment(
     val sequenceIndex: Int,
@@ -27,7 +31,7 @@ data class AudioImportResult(
     val segments: List<ImportedChunkSegment>
 )
 
-// Splits imported audio of any length/format into sequential chunks covering 100% of the duration.
+// Splits imported audio of any duration/format into sequential chunks covering 100% of the file.
 class AudioImportChunker(private val context: Context) {
 
     suspend fun importAndSplit(
@@ -36,10 +40,9 @@ class AudioImportChunker(private val context: Context) {
         chunkDurationMinutes: Int
     ): AudioImportResult = withContext(Dispatchers.IO) {
         val rawName = resolveDisplayName(uri)
-        val ext = rawName.substringAfterLast('.', "m4a").lowercase()
-            .takeIf { it in setOf("m4a", "mp4", "mp3", "wav", "ogg", "opus", "flac", "aac", "3gp", "amr") }
-            ?: "m4a"
-        val cleanTitle = rawName.substringBeforeLast('.').ifBlank { "Imported Audio" }
+        val mimeFromResolver = context.contentResolver.getType(uri).orEmpty().lowercase()
+        val ext = resolveExtension(rawName, mimeFromResolver)
+        val cleanTitle = rawName.substringBeforeLast('.').ifBlank { rawName.ifBlank { "Imported Audio" } }
 
         val dir = File(context.filesDir, "audio_chunks/$meetingId").apply { mkdirs() }
         val sourceFile = File(dir, "source_import.$ext")
@@ -50,41 +53,50 @@ class AudioImportChunker(private val context: Context) {
             }
         } ?: error("Unable to open selected audio file")
 
+        require(sourceFile.exists() && sourceFile.length() > 0L) { "Selected audio file is empty" }
+
         val totalDurationMillis = readDurationMillis(sourceFile)
-        val chunkDurationMillis = chunkDurationMinutes.coerceIn(1, 10) * 60_000L
+        val chunkDurationSeconds = chunkDurationMinutes.coerceIn(1, 10) * 60
+        val chunkDurationMillis = chunkDurationSeconds * 1000L
         val chunkDurationMicros = chunkDurationMillis * 1000L
+        val expectedMinChunks = if (totalDurationMillis > chunkDurationMillis) {
+            ceil(totalDurationMillis.toDouble() / chunkDurationMillis.toDouble()).toInt().coerceAtLeast(2)
+        } else {
+            1
+        }
         val needsSplit = totalDurationMillis > chunkDurationMillis || sourceFile.length() > MAX_SINGLE_CHUNK_BYTES
 
         var finalSegments: List<ImportedChunkSegment> = emptyList()
+        var lastSplitError: String? = null
 
         if (needsSplit) {
-            // Fast lossless remux first for MP4/M4A containers, verified against full duration.
+            // Tier 1: Fast lossless remux ONLY for clean AAC-in-MP4/M4A containers, verified against full duration.
             if (ext in setOf("m4a", "mp4")) {
-                val remuxed = runCatching {
-                    splitMuxableAudio(sourceFile, dir, chunkDurationMicros)
-                }.getOrDefault(emptyList())
-
+                val remuxAttempt = runCatching {
+                    splitAacMp4Lossless(sourceFile, dir, chunkDurationMicros)
+                }
+                val remuxed = remuxAttempt.getOrDefault(emptyList())
                 val remuxTotalMs = remuxed.sumOf { it.durationMillis }
-                if (remuxed.isNotEmpty() && isSplitDurationComplete(remuxTotalMs, totalDurationMillis)) {
+                if (remuxed.size >= expectedMinChunks && isSplitDurationComplete(remuxTotalMs, totalDurationMillis)) {
                     finalSegments = remuxed
                 } else {
+                    lastSplitError = remuxAttempt.exceptionOrNull()?.localizedMessage
                     remuxed.forEach { runCatching { it.file.delete() } }
                 }
             }
 
-            // Universal decode -> AAC M4A chunking fallback for MP3/WAV/OGG/FLAC/AAC or truncated remuxes.
+            // Tier 2: Universal MediaCodec decode -> pure-Kotlin 16kHz mono WAV chunk writer (zero hardware encoder or muxer).
             if (finalSegments.isEmpty()) {
-                val transcoded = runCatching {
-                    splitByTranscodingToAac(sourceFile, dir, chunkDurationMicros)
-                }.getOrDefault(emptyList())
-
-                val transcodedTotalMs = transcoded.sumOf { it.durationMillis }
-                if (transcoded.isNotEmpty() && isSplitDurationComplete(transcodedTotalMs, totalDurationMillis)) {
-                    finalSegments = transcoded
-                } else if (transcoded.isNotEmpty() && totalDurationMillis <= 0L) {
-                    finalSegments = transcoded
+                val wavAttempt = runCatching {
+                    splitByDecodingToWav16kMono(sourceFile, dir, chunkDurationSeconds)
+                }
+                val wavSegments = wavAttempt.getOrDefault(emptyList())
+                val wavTotalMs = wavSegments.sumOf { it.durationMillis }
+                if (wavSegments.isNotEmpty() && isSplitDurationComplete(wavTotalMs, totalDurationMillis)) {
+                    finalSegments = wavSegments
                 } else {
-                    transcoded.forEach { runCatching { it.file.delete() } }
+                    lastSplitError = wavAttempt.exceptionOrNull()?.localizedMessage ?: lastSplitError
+                    wavSegments.forEach { runCatching { it.file.delete() } }
                 }
             }
         }
@@ -98,8 +110,16 @@ class AudioImportChunker(private val context: Context) {
                 segments = finalSegments
             )
         } else {
+            // Never silently send a very long audio file (> 10 min) as 1 giant chunk that triggers LLM loops.
+            if (totalDurationMillis > MAX_UNSPLIT_FALLBACK_DURATION_MS) {
+                runCatching { sourceFile.delete() }
+                error(
+                    "Gagal memecah audio panjang (${totalDurationMillis / 60_000} menit) menjadi segmen" +
+                        (lastSplitError?.let { ": $it" } ?: ".")
+                )
+            }
             require(sourceFile.length() <= MAX_INLINE_AUDIO_BYTES) {
-                "Audio file is too large to send as a single segment and could not be split."
+                "File audio terlalu besar untuk dikirim tanpa pemecahan segmen."
             }
             val singleChunk = File(dir, "chunk_001.$ext")
             if (singleChunk.exists()) singleChunk.delete()
@@ -119,7 +139,7 @@ class AudioImportChunker(private val context: Context) {
         }
     }
 
-    private fun splitMuxableAudio(
+    private fun splitAacMp4Lossless(
         sourceFile: File,
         outputDir: File,
         chunkDurationMicros: Long
@@ -128,7 +148,7 @@ class AudioImportChunker(private val context: Context) {
         extractor.setDataSource(sourceFile.absolutePath)
         val audioTrackIndex = (0 until extractor.trackCount).firstOrNull { index ->
             val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty()
-            mime.startsWith("audio/")
+            mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)
         } ?: run {
             extractor.release()
             return emptyList()
@@ -236,11 +256,11 @@ class AudioImportChunker(private val context: Context) {
         return results
     }
 
-    // Decodes any Android-supported audio format (MP3, WAV, OGG, FLAC, AAC, M4A) to speech AAC M4A segments.
-    private fun splitByTranscodingToAac(
+    // Universal decoder -> 16kHz mono 16-bit WAV chunk writer (works on MP3, MP4, M4A, WebM, Opus, OGG, FLAC, WAV, AAC).
+    private fun splitByDecodingToWav16kMono(
         sourceFile: File,
         outputDir: File,
-        chunkDurationMicros: Long
+        chunkDurationSeconds: Int
     ): List<ImportedChunkSegment> {
         val extractor = MediaExtractor()
         extractor.setDataSource(sourceFile.absolutePath)
@@ -249,21 +269,21 @@ class AudioImportChunker(private val context: Context) {
             mime.startsWith("audio/")
         } ?: run {
             extractor.release()
-            return emptyList()
+            error("No audio track found inside file")
         }
 
         val inputFormat = extractor.getTrackFormat(audioTrackIndex)
         val inputMime = inputFormat.getString(MediaFormat.KEY_MIME) ?: run {
             extractor.release()
-            return emptyList()
+            error("Audio track MIME type is missing")
         }
-        val sampleRate = if (inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-            inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var currentSampleRate = if (inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
         } else {
-            16_000
+            44_100
         }
-        val channelCount = if (inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-            inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+        var currentChannels = if (inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
         } else {
             1
         }
@@ -273,172 +293,97 @@ class AudioImportChunker(private val context: Context) {
         decoder.configure(inputFormat, null, null, 0)
         decoder.start()
 
-        val encoderFormat = MediaFormat.createAudioFormat(
-            MediaFormat.MIMETYPE_AUDIO_AAC,
-            sampleRate,
-            channelCount
-        ).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, if (channelCount == 1) 48_000 else 64_000)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 128 * 1024)
-        }
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-        encoder.configure(encoderFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        encoder.start()
-
-        val decoderInfo = MediaCodec.BufferInfo()
-        val encoderInfo = MediaCodec.BufferInfo()
+        val targetSampleRate = TARGET_WAV_SAMPLE_RATE
+        val maxSamplesPerChunk = targetSampleRate.toLong() * chunkDurationSeconds.toLong()
 
         val results = mutableListOf<ImportedChunkSegment>()
         var chunkIndex = 1
-        var muxer: MediaMuxer? = null
-        var muxerTrack = -1
         var currentFile: File? = null
-        var encoderOutputFormat: MediaFormat? = null
-        var chunkStartUs = -1L
-        var lastWrittenPtsUs = -1L
-        var cumulativeOffsetUs = 0L
-        var totalDecodedSamplesPerChannel = 0L
+        var currentOut: BufferedOutputStream? = null
+        var samplesInCurrentChunk = 0L
+        var totalSamplesWritten = 0L
+        var chunkStartSample = 0L
+        var resamplePhase = 0.0
 
-        fun closeCurrentChunk() {
-            val activeMuxer = muxer ?: return
-            val activeFile = currentFile
-            muxer = null
+        fun openNextWavChunk() {
+            val file = File(outputDir, "chunk_%03d.wav".format(chunkIndex))
+            if (file.exists()) file.delete()
+            val out = BufferedOutputStream(FileOutputStream(file), 32 * 1024)
+            out.write(ByteArray(44))
+            currentFile = file
+            currentOut = out
+            samplesInCurrentChunk = 0L
+            chunkStartSample = totalSamplesWritten
+        }
+
+        fun closeCurrentWavChunk() {
+            val out = currentOut ?: return
+            val file = currentFile
+            currentOut = null
             currentFile = null
-            val stopOk = runCatching { activeMuxer.stop() }.isSuccess
-            runCatching { activeMuxer.release() }
-            if (stopOk && activeFile != null && activeFile.exists() && activeFile.length() > 256L && lastWrittenPtsUs >= 0L) {
-                val durUs = lastWrittenPtsUs.coerceAtLeast(1_000_000L)
+            runCatching {
+                out.flush()
+                out.close()
+            }
+            if (file != null && file.exists() && samplesInCurrentChunk > 0L) {
+                val dataBytes = samplesInCurrentChunk * 2L
+                writeWavHeader(file, dataBytes, targetSampleRate, channels = 1)
+                val startOffsetMs = (chunkStartSample * 1000L) / targetSampleRate
+                val durMs = ((samplesInCurrentChunk * 1000L) / targetSampleRate).coerceAtLeast(1000L)
                 results += ImportedChunkSegment(
                     sequenceIndex = chunkIndex,
-                    file = activeFile,
-                    startOffsetMillis = cumulativeOffsetUs / 1000L,
-                    durationMillis = durUs / 1000L
+                    file = file,
+                    startOffsetMillis = startOffsetMs,
+                    durationMillis = durMs
                 )
-                cumulativeOffsetUs += durUs
                 chunkIndex += 1
             } else {
-                runCatching { activeFile?.delete() }
+                runCatching { file?.delete() }
             }
-            lastWrittenPtsUs = -1L
+            samplesInCurrentChunk = 0L
         }
 
-        fun openNextChunk(startUs: Long) {
-            val fmt = encoderOutputFormat ?: return
-            val file = File(outputDir, "chunk_%03d.m4a".format(chunkIndex))
-            if (file.exists()) file.delete()
-            val newMuxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            muxerTrack = newMuxer.addTrack(fmt)
-            newMuxer.start()
-            muxer = newMuxer
-            currentFile = file
-            chunkStartUs = startUs
-            lastWrittenPtsUs = -1L
+        val outSamplePair = ByteArray(2)
+        fun appendMono16kSample(sample: Short) {
+            if (currentOut == null) {
+                openNextWavChunk()
+            } else if (samplesInCurrentChunk >= maxSamplesPerChunk) {
+                closeCurrentWavChunk()
+                openNextWavChunk()
+            }
+            val s = sample.toInt()
+            outSamplePair[0] = (s and 0xFF).toByte()
+            outSamplePair[1] = ((s ushr 8) and 0xFF).toByte()
+            currentOut?.write(outSamplePair)
+            samplesInCurrentChunk += 1L
+            totalSamplesWritten += 1L
         }
 
+        val decoderInfo = MediaCodec.BufferInfo()
         var extractorDone = false
         var decoderEosSent = false
         var decoderDone = false
-        var encoderEosSent = false
-        var encoderDone = false
-        val pendingPcm = ArrayDeque<Pair<ByteArray, Long>>()
-
-        fun drainEncoder() {
-            while (true) {
-                val outIdx = encoder.dequeueOutputBuffer(encoderInfo, 0L)
-                when {
-                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        encoderOutputFormat = encoder.outputFormat
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = encoder.getOutputBuffer(outIdx)
-                        val isConfig = (encoderInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-                        if (!isConfig && encoderInfo.size > 0 && outBuf != null && encoderOutputFormat != null) {
-                            outBuf.position(encoderInfo.offset)
-                            outBuf.limit(encoderInfo.offset + encoderInfo.size)
-                            val ptsUs = encoderInfo.presentationTimeUs.coerceAtLeast(0L)
-                            if (muxer == null) {
-                                openNextChunk(ptsUs)
-                            } else if (ptsUs - chunkStartUs >= chunkDurationMicros) {
-                                closeCurrentChunk()
-                                openNextChunk(ptsUs)
-                            }
-                            val relPts = (ptsUs - chunkStartUs).coerceAtLeast(0L)
-                            val monoPts = if (lastWrittenPtsUs >= 0L && relPts <= lastWrittenPtsUs) {
-                                lastWrittenPtsUs + 1L
-                            } else {
-                                relPts
-                            }
-                            val writeInfo = MediaCodec.BufferInfo().apply {
-                                set(encoderInfo.offset, encoderInfo.size, monoPts, encoderInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
-                            }
-                            muxer?.writeSampleData(muxerTrack, outBuf, writeInfo)
-                            lastWrittenPtsUs = monoPts
-                        }
-                        val eos = (encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        encoder.releaseOutputBuffer(outIdx, false)
-                        if (eos) {
-                            encoderDone = true
-                            break
-                        }
-                    }
-                }
-            }
-        }
-
-        fun feedEncoder() {
-            while (pendingPcm.isNotEmpty()) {
-                val inIdx = encoder.dequeueInputBuffer(0L)
-                if (inIdx < 0) break
-                val inBuf = encoder.getInputBuffer(inIdx) ?: break
-                val (pcmBytes, pcmPtsUs) = pendingPcm.removeFirst()
-                val capacity = inBuf.capacity()
-                if (pcmBytes.size <= capacity) {
-                    inBuf.clear()
-                    inBuf.put(pcmBytes)
-                    encoder.queueInputBuffer(inIdx, 0, pcmBytes.size, pcmPtsUs, 0)
-                } else {
-                    val head = pcmBytes.copyOfRange(0, capacity)
-                    val tail = pcmBytes.copyOfRange(capacity, pcmBytes.size)
-                    val headSamples = capacity / (2 * channelCount)
-                    val tailPtsUs = pcmPtsUs + (headSamples * 1_000_000L / sampleRate)
-                    pendingPcm.addFirst(tail to tailPtsUs)
-                    inBuf.clear()
-                    inBuf.put(head)
-                    encoder.queueInputBuffer(inIdx, 0, head.size, pcmPtsUs, 0)
-                }
-            }
-            if (decoderDone && pendingPcm.isEmpty() && !encoderEosSent) {
-                val inIdx = encoder.dequeueInputBuffer(5_000L)
-                if (inIdx >= 0) {
-                    val endPtsUs = totalDecodedSamplesPerChannel * 1_000_000L / sampleRate
-                    encoder.queueInputBuffer(inIdx, 0, 0, endPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    encoderEosSent = true
-                }
-            }
-        }
 
         try {
-            while (!encoderDone) {
+            while (!decoderDone) {
                 if (!decoderEosSent) {
-                    val decInIdx = decoder.dequeueInputBuffer(5_000L)
-                    if (decInIdx >= 0) {
+                    val inIdx = decoder.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
                         if (extractorDone) {
-                            decoder.queueInputBuffer(decInIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             decoderEosSent = true
                         } else {
-                            val decInBuf = decoder.getInputBuffer(decInIdx)
-                            if (decInBuf != null) {
-                                decInBuf.clear()
-                                val readSize = extractor.readSampleData(decInBuf, 0)
+                            val inBuf = decoder.getInputBuffer(inIdx)
+                            if (inBuf != null) {
+                                inBuf.clear()
+                                val readSize = extractor.readSampleData(inBuf, 0)
                                 if (readSize < 0) {
-                                    decoder.queueInputBuffer(decInIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                     extractorDone = true
                                     decoderEosSent = true
                                 } else {
                                     val pts = extractor.sampleTime.coerceAtLeast(0L)
-                                    decoder.queueInputBuffer(decInIdx, 0, readSize, pts, 0)
+                                    decoder.queueInputBuffer(inIdx, 0, readSize, pts, 0)
                                     if (!extractor.advance()) {
                                         extractorDone = true
                                     }
@@ -448,38 +393,60 @@ class AudioImportChunker(private val context: Context) {
                     }
                 }
 
-                if (!decoderDone && pendingPcm.size < 8) {
-                    val decOutIdx = decoder.dequeueOutputBuffer(decoderInfo, 5_000L)
-                    if (decOutIdx >= 0) {
-                        val decOutBuf = decoder.getOutputBuffer(decOutIdx)
-                        if (decoderInfo.size > 0 && decOutBuf != null) {
-                            decOutBuf.position(decoderInfo.offset)
-                            decOutBuf.limit(decoderInfo.offset + decoderInfo.size)
-                            val chunkBytes = ByteArray(decoderInfo.size)
-                            decOutBuf.get(chunkBytes)
-                            val computedPtsUs = totalDecodedSamplesPerChannel * 1_000_000L / sampleRate
-                            totalDecodedSamplesPerChannel += decoderInfo.size / (2 * channelCount)
-                            pendingPcm.addLast(chunkBytes to computedPtsUs)
+                val outIdx = decoder.dequeueOutputBuffer(decoderInfo, 10_000L)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val fmt = decoder.outputFormat
+                        if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            currentSampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+                        }
+                        if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            currentChannels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        val outBuf = decoder.getOutputBuffer(outIdx)
+                        if (decoderInfo.size > 0 && outBuf != null) {
+                            outBuf.position(decoderInfo.offset)
+                            outBuf.limit(decoderInfo.offset + decoderInfo.size)
+                            val pcmChunk = ByteArray(decoderInfo.size)
+                            outBuf.get(pcmChunk)
+
+                            val frameBytes = 2 * currentChannels
+                            val frameCount = pcmChunk.size / frameBytes
+                            val step = currentSampleRate.toDouble() / targetSampleRate.toDouble()
+
+                            var idx = resamplePhase
+                            while (idx < frameCount) {
+                                val frameIndex = idx.toInt()
+                                val baseByte = frameIndex * frameBytes
+                                var sum = 0
+                                for (ch in 0 until currentChannels) {
+                                    val lo = pcmChunk[baseByte + ch * 2].toInt() and 0xFF
+                                    val hi = pcmChunk[baseByte + ch * 2 + 1].toInt()
+                                    val sampleVal = (hi shl 8) or lo
+                                    sum += sampleVal
+                                }
+                                val monoSample = (sum / currentChannels).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                                appendMono16kSample(monoSample)
+                                idx += step
+                            }
+                            resamplePhase = idx - frameCount
                         }
                         val eos = (decoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        decoder.releaseOutputBuffer(decOutIdx, false)
+                        decoder.releaseOutputBuffer(outIdx, false)
                         if (eos) {
                             decoderDone = true
                         }
                     }
                 }
-
-                feedEncoder()
-                drainEncoder()
             }
-            closeCurrentChunk()
+            closeCurrentWavChunk()
         } finally {
+            runCatching { currentOut?.close() }
             runCatching { decoder.stop() }
             runCatching { decoder.release() }
-            runCatching { encoder.stop() }
-            runCatching { encoder.release() }
             runCatching { extractor.release() }
-            muxer?.let { runCatching { it.release() } }
         }
 
         return results
@@ -506,14 +473,64 @@ class AudioImportChunker(private val context: Context) {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "audio.m4a"
     }
 
+    private fun resolveExtension(rawName: String, mime: String): String {
+        val fromName = if (rawName.contains('.')) rawName.substringAfterLast('.').lowercase() else ""
+        val allowed = setOf("m4a", "mp4", "mp3", "wav", "ogg", "opus", "webm", "flac", "aac", "3gp", "amr")
+        if (fromName in allowed) return fromName
+        return when {
+            mime.contains("webm") -> "webm"
+            mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
+            mime.contains("wav") -> "wav"
+            mime.contains("ogg") || mime.contains("opus") -> "ogg"
+            mime.contains("flac") -> "flac"
+            mime.contains("aac") -> "aac"
+            mime.contains("3gpp") -> "3gp"
+            else -> "m4a"
+        }
+    }
+
     companion object {
+        private const val TARGET_WAV_SAMPLE_RATE = 16_000
         private const val MAX_SINGLE_CHUNK_BYTES = 8L * 1024L * 1024L
         private const val MAX_INLINE_AUDIO_BYTES = 18L * 1024L * 1024L
+        private const val MAX_UNSPLIT_FALLBACK_DURATION_MS = 10L * 60_000L
 
         internal fun isSplitDurationComplete(splitTotalMillis: Long, sourceDurationMillis: Long): Boolean {
             if (splitTotalMillis <= 0L) return false
             if (sourceDurationMillis <= 0L) return true
             return splitTotalMillis >= (sourceDurationMillis * 0.85).toLong()
+        }
+
+        internal fun buildWavHeaderBytes(dataLength: Long, sampleRate: Int, channels: Int): ByteArray {
+            val bitsPerSample = 16
+            val byteRate = sampleRate.toLong() * channels.toLong() * (bitsPerSample / 8)
+            val blockAlign = (channels * (bitsPerSample / 8)).toShort()
+            val totalDataLen = (dataLength + 36L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val dataLenInt = dataLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+            return ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray(Charsets.US_ASCII))
+                putInt(totalDataLen)
+                put("WAVE".toByteArray(Charsets.US_ASCII))
+                put("fmt ".toByteArray(Charsets.US_ASCII))
+                putInt(16) // PCM fmt chunk size
+                putShort(1) // PCM format
+                putShort(channels.toShort())
+                putInt(sampleRate)
+                putInt(byteRate.toInt())
+                putShort(blockAlign)
+                putShort(bitsPerSample.toShort())
+                put("data".toByteArray(Charsets.US_ASCII))
+                putInt(dataLenInt)
+            }.array()
+        }
+
+        private fun writeWavHeader(file: File, dataLength: Long, sampleRate: Int, channels: Int) {
+            val header = buildWavHeaderBytes(dataLength, sampleRate, channels)
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(0L)
+                raf.write(header)
+            }
         }
     }
 }

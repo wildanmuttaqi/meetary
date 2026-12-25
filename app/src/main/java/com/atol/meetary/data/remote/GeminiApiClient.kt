@@ -40,7 +40,8 @@ private data class GenerateContentRequest(
 @Serializable
 private data class GenerationConfig(
     val responseMimeType: String? = "application/json",
-    val temperature: Double = 0.2
+    val temperature: Double = 0.2,
+    val maxOutputTokens: Int? = null
 )
 
 @Serializable
@@ -244,6 +245,11 @@ class GeminiApiClient(
                         GeminiPart(text = prompt)
                     )
                 )
+            ),
+            generationConfig = GenerationConfig(
+                responseMimeType = "application/json",
+                temperature = 0.2,
+                maxOutputTokens = 4096
             )
         )
 
@@ -373,7 +379,9 @@ class GeminiApiClient(
         "mp3" -> "audio/mpeg"
         "wav" -> "audio/wav"
         "ogg", "opus" -> "audio/ogg"
+        "webm" -> "audio/webm"
         "flac" -> "audio/flac"
+        "aac" -> "audio/aac"
         else -> "audio/mp4"
     }
 
