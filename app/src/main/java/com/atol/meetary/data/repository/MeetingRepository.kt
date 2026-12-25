@@ -2,11 +2,13 @@ package com.atol.meetary.data.repository
 
 import android.content.Context
 import android.net.Uri
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import com.atol.meetary.data.backup.EncryptedBackupManager
 import com.atol.meetary.data.documents.DocumentReader
 import com.atol.meetary.data.local.ActionItemEntity
@@ -34,6 +36,8 @@ import com.atol.meetary.data.local.TokenUsageEntity
 import com.atol.meetary.data.remote.ChunkExtractionPayload
 import com.atol.meetary.data.remote.ConnectionCheckResult
 import com.atol.meetary.data.remote.GeminiApiClient
+import com.atol.meetary.data.remote.GeminiApiException
+import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiModelOption
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.remote.TokenUsageReport
@@ -44,6 +48,7 @@ import com.atol.meetary.worker.ChunkSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -584,21 +589,42 @@ class MeetingRepository(
         }
     }
 
-    // Runs sequentially under a mutex so live uploads and WorkManager retries never double-send the same chunk.
+    // Runs sequentially under a mutex with RPM pacing and 429 retry so long meetings never drop tail segments.
     suspend fun processPendingQueue(): Boolean = processingMutex.withLock {
+        val nowStart = System.currentTimeMillis()
+        dao.resetStaleProcessingChunks(olderThanMillis = nowStart - 180_000L, nowMillis = nowStart)
         val apiKey = apiKeyVault.getApiKey()
         val settings = settingsStore.getCurrentSettings()
+        val modelMeta = GeminiModelCatalog.findById(settings.modelId)
+        val minSpacingMs = computeMinChunkSpacingMillis(modelMeta.rpmLimit)
         var encounteredFailure = false
+        var lastRequestFinishedAt = 0L
+        val triedInThisPass = mutableSetOf<String>()
 
-        val pendingChunks = dao.getPendingOrFailedChunks()
-        for (chunk in pendingChunks) {
+        while (true) {
+            val nextChunk = dao.getPendingOrFailedChunks()
+                .firstOrNull { it.id !in triedInThisPass }
+                ?: break
+
+            triedInThisPass += nextChunk.id
+
             if (apiKey.isBlank()) {
-                markChunkFailed(chunk, "Google AI Studio API key is not set.")
+                markChunkFailed(nextChunk, "Google AI Studio API key is not set.")
                 encounteredFailure = true
                 continue
             }
-            val meeting = dao.getMeeting(chunk.meetingId) ?: continue
-            val success = processSingleChunk(chunk, meeting, apiKey, settings.modelId)
+
+            val meeting = dao.getMeeting(nextChunk.meetingId) ?: continue
+
+            if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
+                val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
+                if (elapsed < minSpacingMs) {
+                    delay(minSpacingMs - elapsed)
+                }
+            }
+
+            val success = processSingleChunk(nextChunk, meeting, apiKey, settings.modelId)
+            lastRequestFinishedAt = System.currentTimeMillis()
             if (!success) {
                 encounteredFailure = true
             }
@@ -623,7 +649,14 @@ class MeetingRepository(
                     encounteredFailure = true
                 }
                 else -> {
+                    if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
+                        val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
+                        if (elapsed < minSpacingMs) {
+                            delay(minSpacingMs - elapsed)
+                        }
+                    }
                     val merged = finalizeMeetingSummaryInternal(meeting, chunks, apiKey, settings.modelId)
+                    lastRequestFinishedAt = System.currentTimeMillis()
                     if (!merged) encounteredFailure = true
                 }
             }
@@ -853,12 +886,14 @@ class MeetingRepository(
         )
 
         return runCatching {
-            val callResult = geminiApiClient.analyzeAudioChunk(
-                apiKey = apiKey,
-                modelId = modelId,
-                audioFile = file,
-                prompt = prompt
-            )
+            val callResult = executeWithRateLimitRetry {
+                geminiApiClient.analyzeAudioChunk(
+                    apiKey = apiKey,
+                    modelId = modelId,
+                    audioFile = file,
+                    prompt = prompt
+                )
+            }
             recordTokenUsage(meeting.id, modelId, TokenOperation.CHUNK, callResult.usage)
             val extracted = callResult.value
             val preview = extracted.summaryNotes
@@ -927,11 +962,13 @@ class MeetingRepository(
         )
 
         return runCatching {
-            val callResult = geminiApiClient.mergeMeetingSummary(
-                apiKey = apiKey,
-                modelId = modelId,
-                prompt = prompt
-            )
+            val callResult = executeWithRateLimitRetry {
+                geminiApiClient.mergeMeetingSummary(
+                    apiKey = apiKey,
+                    modelId = modelId,
+                    prompt = prompt
+                )
+            }
             recordTokenUsage(meeting.id, modelId, TokenOperation.SUMMARY, callResult.usage)
             val finalSummary = callResult.value
 
@@ -1024,12 +1061,33 @@ class MeetingRepository(
         )
     }
 
+    private suspend fun <T> executeWithRateLimitRetry(
+        maxAttempts: Int = 4,
+        block: suspend () -> T
+    ): T {
+        var attempt = 0
+        while (true) {
+            attempt += 1
+            try {
+                return block()
+            } catch (error: GeminiApiException) {
+                val isTransient = error.statusCode == 429 || error.statusCode == 503
+                if (!isTransient || attempt >= maxAttempts) {
+                    throw error
+                }
+                val waitMillis = parseRetryAfterMillis(error.message, attempt)
+                delay(waitMillis)
+            }
+        }
+    }
+
     private fun scheduleOfflineRetryWorker() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<ChunkSyncWorker>()
             .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             CHUNK_SYNC_WORK_NAME,
@@ -1040,6 +1098,24 @@ class MeetingRepository(
 
     companion object {
         private const val CHUNK_SYNC_WORK_NAME = "meetary_chunk_sync"
+
+        internal fun computeMinChunkSpacingMillis(rpmLimit: Int?): Long {
+            if (rpmLimit == null || rpmLimit <= 0) return 2_500L
+            return ((60_000L / rpmLimit) + 800L).coerceIn(2_000L, 13_500L)
+        }
+
+        internal fun parseRetryAfterMillis(message: String, attempt: Int): Long {
+            val regex = Regex("""retry\s+in\s+(\d+(?:\.\d+)?)s""", RegexOption.IGNORE_CASE)
+            val parsedSeconds = regex.find(message)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+            if (parsedSeconds != null && parsedSeconds > 0.0) {
+                return ((parsedSeconds * 1000.0).toLong() + 1_500L).coerceIn(4_000L, 65_000L)
+            }
+            return when (attempt) {
+                1 -> 15_000L
+                2 -> 30_000L
+                else -> 45_000L
+            }
+        }
 
         internal fun startOfCurrentMonthMillis(): Long {
             val cal = Calendar.getInstance()

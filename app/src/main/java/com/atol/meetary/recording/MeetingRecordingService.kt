@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.atol.meetary.MainActivity
 import com.atol.meetary.MeetaryApp
@@ -23,17 +25,20 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MeetingRecordingService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var recorder: ChunkedAudioRecorder
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private var tickerJob: Job? = null
     private var activeMeetingId: String? = null
     private var activeMeetingTitle: String = ""
     private var isPaused: Boolean = false
     private var totalElapsedMillis: Long = 0L
+    private var lastTickRealtimeMs: Long = 0L
     private var chunkSequenceIndex: Int = 1
     private var chunkStartOffsetMillis: Long = 0L
     private var chunkElapsedMillis: Long = 0L
@@ -73,14 +78,39 @@ class MeetingRecordingService : Service() {
             ACTION_FLUSH_CHUNK -> serviceScope.launch { rotateChunk(continueNext = true) }
             ACTION_STOP -> handleStop()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onDestroy() {
         tickerJob?.cancel()
         recorder.releaseSafely()
+        releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(PowerManager::class.java)
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Meetary:RecordingWakeLock").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld == false) {
+                // Max 4-hour safety timeout so WakeLock can never leak indefinitely.
+                wakeLock?.acquire(4L * 60L * 60L * 1000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
+        wakeLock = null
     }
 
     private fun handleStart(
@@ -93,7 +123,7 @@ class MeetingRecordingService : Service() {
 
         serviceScope.launch {
             val settings = container.settingsStore.getCurrentSettings()
-            chunkTargetMillis = settings.chunkDurationMinutes * 60_000L
+            chunkTargetMillis = settings.chunkDurationMinutes.coerceIn(1, 10) * 60_000L
 
             val meeting = repository.createMeetingSession(
                 initialTitle = requestedTitle,
@@ -105,13 +135,14 @@ class MeetingRecordingService : Service() {
             activeMeetingTitle = meeting.title
             isPaused = false
             totalElapsedMillis = 0L
+            lastTickRealtimeMs = SystemClock.elapsedRealtime()
             chunkSequenceIndex = 1
             chunkStartOffsetMillis = 0L
             chunkElapsedMillis = 0L
             resetChunkSilenceCounters()
 
-            val startResult = runCatching {
-                recorder.startSegment(meeting.id, chunkSequenceIndex)
+            val startResult = withContext(Dispatchers.IO) {
+                runCatching { recorder.startSegment(meeting.id, chunkSequenceIndex) }
             }
 
             if (startResult.isFailure) {
@@ -124,6 +155,7 @@ class MeetingRecordingService : Service() {
                 return@launch
             }
 
+            acquireWakeLock()
             startForegroundCompat(buildNotification())
 
             controller.updateState {
@@ -157,6 +189,7 @@ class MeetingRecordingService : Service() {
     private fun handleResume() {
         if (activeMeetingId == null || !isPaused) return
         isPaused = false
+        lastTickRealtimeMs = SystemClock.elapsedRealtime()
         recorder.resume()
         controller.updateState { it.copy(isPaused = false) }
         updateNotification()
@@ -164,6 +197,7 @@ class MeetingRecordingService : Service() {
 
     private fun handleStop() {
         val meetingId = activeMeetingId ?: run {
+            releaseWakeLock()
             stopSelf()
             return
         }
@@ -171,10 +205,14 @@ class MeetingRecordingService : Service() {
         tickerJob = null
 
         serviceScope.launch {
+            while (isRotatingChunk) {
+                delay(50L)
+            }
             rotateChunk(continueNext = false)
             repository.markRecordingStoppedAndFinalize(meetingId, totalElapsedMillis)
             activeMeetingId = null
             isPaused = false
+            releaseWakeLock()
             controller.updateState {
                 RecordingSessionState(
                     isActive = false,
@@ -188,13 +226,18 @@ class MeetingRecordingService : Service() {
 
     private fun startTicker() {
         tickerJob?.cancel()
+        lastTickRealtimeMs = SystemClock.elapsedRealtime()
         tickerJob = serviceScope.launch {
             var notificationTick = 0
             while (isActive && activeMeetingId != null) {
                 delay(TICK_INTERVAL_MS)
+                val nowRealtime = SystemClock.elapsedRealtime()
+                val deltaMs = (nowRealtime - lastTickRealtimeMs).coerceIn(0L, 10_000L)
+                lastTickRealtimeMs = nowRealtime
+
                 if (!isPaused && !isRotatingChunk) {
-                    totalElapsedMillis += TICK_INTERVAL_MS
-                    chunkElapsedMillis += TICK_INTERVAL_MS
+                    totalElapsedMillis += deltaMs
+                    chunkElapsedMillis += deltaMs
                     val amp = recorder.readNormalizedAmplitude()
 
                     chunkTotalSamples += 1
@@ -233,6 +276,7 @@ class MeetingRecordingService : Service() {
         val meetingId = activeMeetingId ?: return
         if (isRotatingChunk) return
         isRotatingChunk = true
+        var fatalRotationError: String? = null
         try {
             val capturedDuration = chunkElapsedMillis
             val capturedOffset = chunkStartOffsetMillis
@@ -245,7 +289,10 @@ class MeetingRecordingService : Service() {
             val chunkLooksSilent = chunkTotalSamples >= 25 &&
                 chunkPeakAmplitude < SILENCE_PEAK_THRESHOLD &&
                 voicedRatio < SILENCE_VOICED_RATIO_LIMIT
-            val finishedFile = recorder.stopSegment()
+
+            val finishedFile = withContext(Dispatchers.IO) {
+                recorder.stopSegment()
+            }
 
             if (finishedFile != null && capturedDuration >= MIN_CHUNK_DURATION_MS) {
                 repository.enqueueRecordedChunk(
@@ -263,29 +310,48 @@ class MeetingRecordingService : Service() {
                 chunkStartOffsetMillis = totalElapsedMillis
                 chunkElapsedMillis = 0L
                 resetChunkSilenceCounters()
-                val restart = runCatching {
-                    recorder.startSegment(meetingId, chunkSequenceIndex)
-                }
-                if (restart.isFailure) {
-                    controller.updateState {
-                        it.copy(errorMessage = restart.exceptionOrNull()?.localizedMessage ?: "Audio segment rotation failed")
+
+                // Allow Android audio HAL to finish releasing the prior MediaRecorder before reopening.
+                val retryDelays = longArrayOf(120L, 300L, 650L, 1200L)
+                var started = false
+                var lastErr: Throwable? = null
+                for (waitMs in retryDelays) {
+                    delay(waitMs)
+                    val attempt = withContext(Dispatchers.IO) {
+                        runCatching { recorder.startSegment(meetingId, chunkSequenceIndex) }
                     }
-                    handleStop()
-                    return
+                    if (attempt.isSuccess) {
+                        started = true
+                        break
+                    } else {
+                        lastErr = attempt.exceptionOrNull()
+                    }
                 }
-                if (isPaused) {
-                    recorder.pause()
+
+                if (!started) {
+                    fatalRotationError = lastErr?.localizedMessage ?: "Audio segment rotation failed"
+                } else {
+                    lastTickRealtimeMs = SystemClock.elapsedRealtime()
+                    if (isPaused) {
+                        recorder.pause()
+                    }
+                    controller.updateState {
+                        it.copy(
+                            currentChunkIndex = chunkSequenceIndex,
+                            currentChunkElapsedMillis = 0L,
+                            errorMessage = null
+                        )
+                    }
+                    updateNotification()
                 }
-                controller.updateState {
-                    it.copy(
-                        currentChunkIndex = chunkSequenceIndex,
-                        currentChunkElapsedMillis = 0L
-                    )
-                }
-                updateNotification()
             }
         } finally {
             isRotatingChunk = false
+        }
+
+        if (fatalRotationError != null) {
+            controller.updateState { it.copy(errorMessage = fatalRotationError) }
+            handleStop()
         }
     }
 

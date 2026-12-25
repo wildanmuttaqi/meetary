@@ -15,7 +15,7 @@ class ChunkSyncWorker(
         val allProcessed = app.container.repository.processPendingQueue()
         return if (allProcessed) {
             Result.success()
-        } else if (runAttemptCount < 4) {
+        } else if (runAttemptCount < 12) {
             Result.retry()
         } else {
             Result.failure()
