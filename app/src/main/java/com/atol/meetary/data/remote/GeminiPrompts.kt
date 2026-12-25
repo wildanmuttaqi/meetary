@@ -1,6 +1,7 @@
 package com.atol.meetary.data.remote
 
 import com.atol.meetary.data.local.AppLanguage
+import com.atol.meetary.data.local.DiscussionTopic
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
@@ -13,8 +14,10 @@ import kotlinx.serialization.json.Json
 data class ChunkExtractionPayload(
     val transcript: String = "",
     val summaryNotes: String = "",
+    val participants: List<String> = emptyList(),
     val decisions: List<String> = emptyList(),
-    val actionItems: List<ExtractedActionItem> = emptyList()
+    val actionItems: List<ExtractedActionItem> = emptyList(),
+    val openIssues: List<String> = emptyList()
 )
 
 @Serializable
@@ -27,9 +30,13 @@ data class ExtractedActionItem(
 @Serializable
 data class FinalSummaryPayload(
     val suggestedTitle: String = "",
+    val participants: List<String> = emptyList(),
+    val agenda: List<String> = emptyList(),
     val overview: String = "",
+    val discussionTopics: List<DiscussionTopic> = emptyList(),
     val decisions: List<String> = emptyList(),
-    val actionItems: List<ExtractedActionItem> = emptyList()
+    val actionItems: List<ExtractedActionItem> = emptyList(),
+    val openIssues: List<String> = emptyList()
 )
 
 object GeminiPrompts {
@@ -54,15 +61,15 @@ object GeminiPrompts {
 
     fun templateDirective(template: MeetingTemplate): String = when (template) {
         MeetingTemplate.GENERAL ->
-            "Focus on meeting purpose, core discussion points, clear decisions, and concrete follow-up tasks."
+            "Organize the Minutes of Meeting (MoM) cleanly around agenda items, discussion topics, concrete decisions, action items, and unresolved open issues."
         MeetingTemplate.STANDUP ->
-            "Structure the overview around what was completed, current work in progress, and blockers raised by team members."
+            "Organize the MoM discussion topics around completed updates, work in progress, and blockers raised by participants."
         MeetingTemplate.INTERVIEW ->
-            "Structure the overview around candidate background, key strengths, potential concerns, and hiring next steps. Use decisions for evaluation consensus."
+            "Organize the MoM discussion topics around candidate background, strengths, concerns, and hiring next steps. Record consensus under decisions and unanswered checks under openIssues."
         MeetingTemplate.CLIENT ->
-            "Structure the overview around client requirements, commercial or timeline agreements, open risks, and deliverables with owners."
+            "Organize the MoM around client requirements, scope or commercial agreements, deliverables with owners, and risks or pending confirmations under openIssues."
         MeetingTemplate.LECTURE ->
-            "Structure the overview around the main thesis, core concepts explained, and key references. Use decisions for core conclusions and action items for study or follow-up exercises."
+            "Organize the MoM around main thesis, core concepts per topic, key conclusions under decisions, and follow-up questions under openIssues."
     }
 
     fun buildChunkExtractionPrompt(
@@ -84,8 +91,9 @@ object GeminiPrompts {
             You are processing audio segment #$chunkIndex (starting at $startOffsetFormatted) of a meeting titled "$meetingTitle".
             Listen carefully to the audio segment and return ONLY valid JSON matching this exact structure:
             {
-              "transcript": "Concise, accurate verbatim or near-verbatim transcript of spoken content in this segment. Leave empty string if the audio is silent or unintelligible.",
+              "transcript": "Concise, accurate verbatim or near-verbatim transcript of spoken content in this segment. Leave empty string if silent or unintelligible.",
               "summaryNotes": "2 to 4 concise factual sentences summarizing what was discussed in this segment.",
+              "participants": ["Names or roles of speakers or attendees explicitly mentioned in this segment. Empty array if none."],
               "decisions": ["Explicit decisions agreed upon in this segment. Empty array if none."],
               "actionItems": [
                 {
@@ -93,7 +101,8 @@ object GeminiPrompts {
                   "owner": "Person or team name if explicitly mentioned, otherwise empty string",
                   "dueHint": "Deadline or timeframe if explicitly mentioned, otherwise empty string"
                 }
-              ]
+              ],
+              "openIssues": ["Unresolved questions, blockers, or deferred items mentioned in this segment. Empty array if none."]
             }
             $glossaryBlock
             Rules:
@@ -136,6 +145,9 @@ object GeminiPrompts {
         val segmentsText = buildString {
             for ((index, chunk) in chunkExtracts) {
                 appendLine("--- Segment #$index ---")
+                if (chunk.participants.isNotEmpty()) {
+                    appendLine("Participants mentioned: ${chunk.participants.joinToString(", ")}")
+                }
                 if (chunk.summaryNotes.isNotBlank()) {
                     appendLine("Notes: ${chunk.summaryNotes}")
                 }
@@ -153,17 +165,29 @@ object GeminiPrompts {
                     }
                     appendLine("Action Items: $items")
                 }
+                if (chunk.openIssues.isNotEmpty()) {
+                    appendLine("Open Issues: ${chunk.openIssues.joinToString("; ")}")
+                }
                 appendLine()
             }
         }
 
         return """
-            Combine the ordered meeting segments below into a single cohesive meeting summary for "$meetingTitle".
+            Combine the ordered meeting segments below into a structured Minutes of Meeting (MoM) for "$meetingTitle".
             Template guidance: $templateGuidance
             Return ONLY valid JSON matching this exact structure:
             {
               "suggestedTitle": "Short, specific meeting title (3 to 7 words) reflecting the actual topic discussed.",
-              "overview": "A clear, well-structured executive overview (1 to 3 concise paragraphs) following the template guidance.",
+              "participants": ["Deduplicated names or roles of participants explicitly mentioned. Empty array if none."],
+              "agenda": ["Short ordered list of main agenda topics covered in the meeting."],
+              "overview": "A concise executive summary (1 to 2 paragraphs) stating the meeting purpose and overall outcome.",
+              "discussionTopics": [
+                {
+                  "topic": "Short topic heading",
+                  "summary": "Key points, context, and perspectives discussed on this topic.",
+                  "outcome": "Conclusion or agreed direction for this topic (empty string if purely informational)."
+                }
+              ],
               "decisions": ["Deduplicated list of concrete decisions finalized in the meeting."],
               "actionItems": [
                 {
@@ -171,13 +195,15 @@ object GeminiPrompts {
                   "owner": "Responsible person/team if mentioned, otherwise empty string",
                   "dueHint": "Deadline if mentioned, otherwise empty string"
                 }
-              ]
+              ],
+              "openIssues": ["Unresolved questions, risks, or parking lot topics deferred to a future follow-up. Empty array if none."]
             }
             $glossaryBlock$bookmarksBlock
             Rules:
             - $langInstruction
             - Deduplicate repeated points across consecutive segments.
-            - Never invent owners, deadlines, or facts not supported by the segments.
+            - Keep short meetings concise; only include discussionTopics or openIssues supported by the audio.
+            - Never invent participants, owners, deadlines, or facts not supported by the segments.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
 
@@ -195,8 +221,20 @@ object GeminiPrompts {
         val langInstruction = resolveLanguageDirective(summaryLanguage, appLanguage)
         val contextBlock = buildString {
             appendLine("Meeting title: ${details.meeting.title}")
+            if (details.meeting.participants.isNotEmpty()) {
+                appendLine("Participants: ${details.meeting.participants.joinToString(", ")}")
+            }
+            if (details.meeting.agenda.isNotEmpty()) {
+                appendLine("Agenda: ${details.meeting.agenda.joinToString("; ")}")
+            }
             if (details.meeting.overview.isNotBlank()) {
                 appendLine("Overview: ${details.meeting.overview}")
+            }
+            if (details.meeting.discussionTopics.isNotEmpty()) {
+                appendLine("Discussion Topics:")
+                details.meeting.discussionTopics.forEach { t ->
+                    appendLine("- ${t.topic}: ${t.summary} ${if (t.outcome.isNotBlank()) "(Outcome: ${t.outcome})" else ""}")
+                }
             }
             if (details.meeting.decisions.isNotEmpty()) {
                 appendLine("Decisions:")
@@ -210,6 +248,10 @@ object GeminiPrompts {
                     val status = if (a.isCompleted) "done" else "open"
                     appendLine("- [$status] ${a.description} (${a.owner} ${a.dueHint})")
                 }
+            }
+            if (details.meeting.openIssues.isNotEmpty()) {
+                appendLine("Open Issues:")
+                details.meeting.openIssues.forEach { issue -> appendLine("- $issue") }
             }
             if (details.bookmarks.isNotEmpty()) {
                 appendLine("Bookmarks:")

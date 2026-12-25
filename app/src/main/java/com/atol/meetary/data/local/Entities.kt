@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 import androidx.room.TypeConverter
+import com.atol.meetary.data.remote.GeminiModelCatalog
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -59,6 +60,13 @@ enum class SummaryLanguage {
 }
 
 @Serializable
+data class DiscussionTopic(
+    val topic: String = "",
+    val summary: String = "",
+    val outcome: String = ""
+)
+
+@Serializable
 @Entity(tableName = "meetings")
 data class MeetingEntity(
     @PrimaryKey val id: String,
@@ -69,10 +77,14 @@ data class MeetingEntity(
     val status: MeetingStatus = MeetingStatus.RECORDING,
     val overview: String = "",
     val decisions: List<String> = emptyList(),
-    val modelUsed: String = "gemini-2.5-flash",
+    val modelUsed: String = GeminiModelCatalog.DEFAULT_MODEL_ID,
     val lastError: String? = null,
     val projectTag: String = "",
-    val template: MeetingTemplate = MeetingTemplate.GENERAL
+    val template: MeetingTemplate = MeetingTemplate.GENERAL,
+    val participants: List<String> = emptyList(),
+    val agenda: List<String> = emptyList(),
+    val discussionTopics: List<DiscussionTopic> = emptyList(),
+    val openIssues: List<String> = emptyList()
 )
 
 @Serializable
@@ -240,6 +252,13 @@ class MeetaryConverters {
     @TypeConverter
     fun toStringList(raw: String): List<String> =
         if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+
+    @TypeConverter
+    fun fromDiscussionTopicList(items: List<DiscussionTopic>): String = json.encodeToString(items)
+
+    @TypeConverter
+    fun toDiscussionTopicList(raw: String): List<DiscussionTopic> =
+        if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<DiscussionTopic>>(raw) }.getOrDefault(emptyList())
 
     @TypeConverter
     fun fromMeetingStatus(status: MeetingStatus): String = status.name

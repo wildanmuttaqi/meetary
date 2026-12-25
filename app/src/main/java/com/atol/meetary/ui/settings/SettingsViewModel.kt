@@ -12,11 +12,15 @@ import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.TokenUsageAggregate
 import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.data.remote.ConnectionCheckResult
+import com.atol.meetary.data.remote.GeminiModelCatalog
+import com.atol.meetary.data.remote.GeminiModelOption
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,6 +31,12 @@ data class SettingsUiState(
     val maskedApiKey: String = "",
     val isTestingConnection: Boolean = false,
     val connectionResult: ConnectionCheckResult? = null,
+    val availableModels: List<GeminiModelOption> = GeminiModelCatalog.curatedModels,
+    val isSyncingModels: Boolean = false,
+    val syncedModelsCount: Int? = null,
+    val modelSyncError: String? = null,
+    val todayModelRequests: Int = 0,
+    val minuteModelRequests: Int = 0,
     val monthlyTokenUsage: TokenUsageAggregate = TokenUsageAggregate(0, 0, 0, 0),
     val allTimeTokenUsage: TokenUsageAggregate = TokenUsageAggregate(0, 0, 0, 0)
 )
@@ -37,11 +47,16 @@ sealed interface SettingsEvent {
     data class Error(val message: String) : SettingsEvent
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     private val isTesting = MutableStateFlow(false)
     private val connectionResult = MutableStateFlow<ConnectionCheckResult?>(null)
     private val maskedPreview = MutableStateFlow(container.apiKeyVault.getMaskedPreview())
+    private val availableModels = MutableStateFlow(GeminiModelCatalog.curatedModels)
+    private val isSyncingModels = MutableStateFlow(false)
+    private val syncedModelsCount = MutableStateFlow<Int?>(null)
+    private val modelSyncError = MutableStateFlow<String?>(null)
     private val eventsChannel = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
@@ -54,18 +69,44 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         KeyMeta(hasKey, masked, testing, testResult)
     }
 
+    private val modelSyncFlow = combine(
+        availableModels,
+        isSyncingModels,
+        syncedModelsCount,
+        modelSyncError
+    ) { models, syncing, count, err ->
+        ModelSyncMeta(models, syncing, count, err)
+    }
+
+    private val rateUsageFlow = container.settingsStore.settingsFlow.flatMapLatest { settings ->
+        combine(
+            container.repository.observeTodayRequestCountForModel(settings.modelId),
+            container.repository.observeLastMinuteRequestCountForModel(settings.modelId)
+        ) { today, minute -> today to minute }
+    }
+
     val uiState: StateFlow<SettingsUiState> = combine(
         container.settingsStore.settingsFlow,
         keyFlow,
-        container.repository.observeMonthlyTokenUsage(),
-        container.repository.observeAllTimeTokenUsage()
-    ) { settings, keyMeta, monthly, allTime ->
+        modelSyncFlow,
+        rateUsageFlow,
+        combine(
+            container.repository.observeMonthlyTokenUsage(),
+            container.repository.observeAllTimeTokenUsage()
+        ) { m, a -> m to a }
+    ) { settings, keyMeta, modelMeta, (todayReq, minuteReq), (monthly, allTime) ->
         SettingsUiState(
             settings = settings,
             hasApiKey = keyMeta.hasKey,
             maskedApiKey = keyMeta.masked,
             isTestingConnection = keyMeta.testing,
             connectionResult = keyMeta.testResult,
+            availableModels = modelMeta.models,
+            isSyncingModels = modelMeta.syncing,
+            syncedModelsCount = modelMeta.syncedCount,
+            modelSyncError = modelMeta.error,
+            todayModelRequests = todayReq,
+            minuteModelRequests = minuteReq,
             monthlyTokenUsage = monthly,
             allTimeTokenUsage = allTime
         )
@@ -82,12 +123,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.apiKeyVault.saveApiKey(rawKey)
         maskedPreview.value = container.apiKeyVault.getMaskedPreview()
         connectionResult.value = null
+        syncModelsFromAiStudio()
     }
 
     fun clearApiKey() {
         container.apiKeyVault.clearApiKey()
         maskedPreview.value = ""
         connectionResult.value = null
+        availableModels.value = GeminiModelCatalog.curatedModels
+        syncedModelsCount.value = null
+        modelSyncError.value = null
     }
 
     fun testConnection(pendingInputKey: String, modelId: String) {
@@ -98,6 +143,26 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             val result = container.repository.testApiConnection(keyToTest, modelId)
             connectionResult.value = result
             isTesting.value = false
+            if (result.success) {
+                syncModelsFromAiStudio(keyToTest)
+            }
+        }
+    }
+
+    fun syncModelsFromAiStudio(apiKeyOverride: String = "") {
+        if (isSyncingModels.value) return
+        viewModelScope.launch {
+            isSyncingModels.value = true
+            modelSyncError.value = null
+            container.repository.fetchAvailableModels(apiKeyOverride)
+                .onSuccess { liveList ->
+                    availableModels.value = GeminiModelCatalog.mergeWithLiveModels(liveList)
+                    syncedModelsCount.value = liveList.size
+                }
+                .onFailure { err ->
+                    modelSyncError.value = err.localizedMessage ?: "Failed to load models"
+                }
+            isSyncingModels.value = false
         }
     }
 
@@ -187,6 +252,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val masked: String,
         val testing: Boolean,
         val testResult: ConnectionCheckResult?
+    )
+
+    private data class ModelSyncMeta(
+        val models: List<GeminiModelOption>,
+        val syncing: Boolean,
+        val syncedCount: Int?,
+        val error: String?
     )
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

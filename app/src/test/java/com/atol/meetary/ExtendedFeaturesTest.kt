@@ -11,6 +11,7 @@ import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.remote.ChunkExtractionPayload
+import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiPrompts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -115,5 +116,18 @@ class ExtendedFeaturesTest {
 
         assertTrue(prompt.contains("Peluncuran fitur impor audio"))
         assertTrue(prompt.contains("Kapan fitur impor audio rilis?"))
+    }
+
+    @Test
+    fun modelCatalog_defaultsToFlashLiteLatestAndMergesLiveModels() {
+        assertEquals("gemini-flash-lite-latest", GeminiModelCatalog.DEFAULT_MODEL_ID)
+        val live = listOf(
+            GeminiModelCatalog.inferMetadata("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", isLiveSynced = true),
+            GeminiModelCatalog.inferMetadata("gemini-3.8-flash", "Gemini 3.8 Flash", isLiveSynced = true)
+        )
+        val merged = GeminiModelCatalog.mergeWithLiveModels(live)
+        assertEquals("gemini-flash-lite-latest", merged.first().id)
+        assertTrue(merged.any { it.id == "gemini-3.5-flash-lite" && it.rpmLimit == 15 && it.rpdLimit == 500 })
+        assertTrue(merged.any { it.id == "gemini-3.8-flash" && it.rpmLimit == 5 && it.rpdLimit == 20 })
     }
 }

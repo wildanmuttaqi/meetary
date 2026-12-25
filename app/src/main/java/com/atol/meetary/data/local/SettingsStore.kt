@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.atol.meetary.data.remote.GeminiModelCatalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -25,13 +26,8 @@ data class UserSettings(
     val biometricLockEnabled: Boolean = false
 ) {
     companion object {
-        const val DEFAULT_MODEL_ID = "gemini-2.5-flash"
+        const val DEFAULT_MODEL_ID = GeminiModelCatalog.DEFAULT_MODEL_ID
         const val DEFAULT_CHUNK_MINUTES = 2
-        val PRESET_MODELS = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-2.5-flash-lite"
-        )
         val CHUNK_MINUTE_OPTIONS = listOf(1, 2, 3, 5)
     }
 }

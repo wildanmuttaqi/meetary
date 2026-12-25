@@ -1,6 +1,7 @@
 package com.atol.meetary
 
 import com.atol.meetary.data.local.ActionItemEntity
+import com.atol.meetary.data.local.DiscussionTopic
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingWithDetails
@@ -28,7 +29,7 @@ class SummaryFormatterTest {
     }
 
     @Test
-    fun markdownFormatter_includesOverviewDecisionsAndChecklist() {
+    fun markdownFormatter_includesFullMomStructureAndActionTable() {
         val meeting = MeetingEntity(
             id = "m1",
             title = "Sinkronisasi Mobile",
@@ -36,8 +37,18 @@ class SummaryFormatterTest {
             updatedAtMillis = 1_700_000_100_000L,
             durationMillis = 600_000L,
             status = MeetingStatus.COMPLETED,
+            participants = listOf("Rina", "Budi"),
+            agenda = listOf("Migrasi API Pembayaran", "Jadwal Rilis"),
             overview = "Membahas migrasi API pembayaran.",
-            decisions = listOf("Gunakan endpoint v2 mulai Senin")
+            discussionTopics = listOf(
+                DiscussionTopic(
+                    topic = "Webhook Staging",
+                    summary = "Pengujian webhook staging berjalan lancar.",
+                    outcome = "Siap naik ke produksi Senin."
+                )
+            ),
+            decisions = listOf("Gunakan endpoint v2 mulai Senin"),
+            openIssues = listOf("Menunggu konfirmasi batas rate limit mitra")
         )
         val items = listOf(
             ActionItemEntity(
@@ -60,9 +71,13 @@ class SummaryFormatterTest {
 
         val md = SummaryMarkdownFormatter.format(MeetingWithDetails(meeting, emptyList(), items))
 
-        assertTrue(md.contains("# Sinkronisasi Mobile"))
+        assertTrue(md.contains("# MoM: Sinkronisasi Mobile"))
+        assertTrue(md.contains("Rina, Budi"))
+        assertTrue(md.contains("## Agenda"))
+        assertTrue(md.contains("### 1. Webhook Staging"))
         assertTrue(md.contains("1. Gunakan endpoint v2 mulai Senin"))
-        assertTrue(md.contains("- [x] Uji webhook staging (Rina, Rabu)"))
-        assertTrue(md.contains("- [ ] Perbarui dokumen SDK"))
+        assertTrue(md.contains("| Selesai | Uji webhook staging | Rina | Rabu |"))
+        assertTrue(md.contains("| Terbuka | Perbarui dokumen SDK | - | - |"))
+        assertTrue(md.contains("## Isu Terbuka / Parking Lot"))
     }
 }

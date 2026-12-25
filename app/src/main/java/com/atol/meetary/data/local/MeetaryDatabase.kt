@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MeetingQaEntity::class,
         TokenUsageEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(MeetaryConverters::class)
@@ -79,6 +79,15 @@ abstract class MeetaryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE meetings ADD COLUMN participants TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE meetings ADD COLUMN agenda TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE meetings ADD COLUMN discussionTopics TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE meetings ADD COLUMN openIssues TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         fun getInstance(context: Context): MeetaryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -86,7 +95,7 @@ abstract class MeetaryDatabase : RoomDatabase() {
                     MeetaryDatabase::class.java,
                     "meetary.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

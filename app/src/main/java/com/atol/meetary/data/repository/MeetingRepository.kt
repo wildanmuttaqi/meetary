@@ -28,6 +28,7 @@ import com.atol.meetary.data.local.TokenUsageEntity
 import com.atol.meetary.data.remote.ChunkExtractionPayload
 import com.atol.meetary.data.remote.ConnectionCheckResult
 import com.atol.meetary.data.remote.GeminiApiClient
+import com.atol.meetary.data.remote.GeminiModelOption
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.remote.TokenUsageReport
 import com.atol.meetary.export.EditorialExporter
@@ -71,6 +72,17 @@ class MeetingRepository(
         dao.observeTokenUsageSince(startOfCurrentMonthMillis())
 
     fun observeAllTimeTokenUsage(): Flow<TokenUsageAggregate> = dao.observeAllTimeTokenUsage()
+
+    fun observeTodayRequestCountForModel(modelId: String): Flow<Int> =
+        dao.observeRequestCountForModelSince(modelId, startOfTodayMillis())
+
+    fun observeLastMinuteRequestCountForModel(modelId: String): Flow<Int> =
+        dao.observeRequestCountForModelSince(modelId, System.currentTimeMillis() - 60_000L)
+
+    suspend fun fetchAvailableModels(apiKeyOverride: String = ""): Result<List<GeminiModelOption>> {
+        val key = apiKeyOverride.trim().ifEmpty { apiKeyVault.getApiKey() }
+        return geminiApiClient.listAvailableModels(key)
+    }
 
     fun observeMeetingDetails(meetingId: String): Flow<MeetingWithDetails?> =
         dao.observeMeetingDetails(meetingId)
@@ -169,6 +181,21 @@ class MeetingRepository(
     suspend fun updateMeetingDecisions(meetingId: String, decisions: List<String>) {
         val cleaned = decisions.map { it.trim() }.filter { it.isNotEmpty() }
         dao.updateMeetingDecisions(meetingId, cleaned, System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingParticipants(meetingId: String, participants: List<String>) {
+        val cleaned = participants.map { it.trim() }.filter { it.isNotEmpty() }
+        dao.updateMeetingParticipants(meetingId, cleaned, System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingAgenda(meetingId: String, agenda: List<String>) {
+        val cleaned = agenda.map { it.trim() }.filter { it.isNotEmpty() }
+        dao.updateMeetingAgenda(meetingId, cleaned, System.currentTimeMillis())
+    }
+
+    suspend fun updateMeetingOpenIssues(meetingId: String, openIssues: List<String>) {
+        val cleaned = openIssues.map { it.trim() }.filter { it.isNotEmpty() }
+        dao.updateMeetingOpenIssues(meetingId, cleaned, System.currentTimeMillis())
     }
 
     suspend fun updateMeetingDuration(meetingId: String, durationMillis: Long) {
@@ -630,8 +657,14 @@ class MeetingRepository(
 
             val updatedMeeting = meeting.copy(
                 title = resolvedTitle,
+                participants = finalSummary.participants.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                agenda = finalSummary.agenda.map { it.trim() }.filter { it.isNotEmpty() },
                 overview = finalSummary.overview.trim(),
+                discussionTopics = finalSummary.discussionTopics
+                    .map { t -> t.copy(topic = t.topic.trim(), summary = t.summary.trim(), outcome = t.outcome.trim()) }
+                    .filter { it.topic.isNotEmpty() || it.summary.isNotEmpty() },
                 decisions = finalSummary.decisions.map { it.trim() }.filter { it.isNotEmpty() },
+                openIssues = finalSummary.openIssues.map { it.trim() }.filter { it.isNotEmpty() },
                 status = MeetingStatus.COMPLETED,
                 modelUsed = modelId,
                 lastError = null,
@@ -716,6 +749,15 @@ class MeetingRepository(
             return cal.timeInMillis
         }
 
+        internal fun startOfTodayMillis(): Long {
+            val cal = Calendar.getInstance()
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
+
         internal fun isGenericMeetingTitle(title: String): Boolean {
             val normalized = title.trim().lowercase()
             return normalized.isEmpty() ||
@@ -741,15 +783,35 @@ class MeetingRepository(
 
 object SummaryMarkdownFormatter {
     fun format(details: MeetingWithDetails): String = buildString {
-        appendLine("# ${details.meeting.title}")
+        appendLine("# MoM: ${details.meeting.title}")
         if (details.meeting.projectTag.isNotBlank()) {
-            appendLine("Project: ${details.meeting.projectTag}")
+            appendLine("- **Proyek / Project:** ${details.meeting.projectTag}")
+        }
+        appendLine("- **Durasi / Duration:** ${MeetingRepository.formatTimestamp(details.meeting.durationMillis)}")
+        if (details.meeting.participants.isNotEmpty()) {
+            appendLine("- **Peserta / Participants:** ${details.meeting.participants.joinToString(", ")}")
         }
         appendLine()
+        if (details.meeting.agenda.isNotEmpty()) {
+            appendLine("## Agenda")
+            details.meeting.agenda.forEachIndexed { idx, item ->
+                appendLine("${idx + 1}. $item")
+            }
+            appendLine()
+        }
         if (details.meeting.overview.isNotBlank()) {
             appendLine("## Ikhtisar / Overview")
             appendLine(details.meeting.overview)
             appendLine()
+        }
+        if (details.meeting.discussionTopics.isNotEmpty()) {
+            appendLine("## Pembahasan per Topik / Discussion Points")
+            details.meeting.discussionTopics.forEachIndexed { idx, topic ->
+                appendLine("### ${idx + 1}. ${topic.topic}")
+                if (topic.summary.isNotBlank()) appendLine(topic.summary)
+                if (topic.outcome.isNotBlank()) appendLine("Kesimpulan / Outcome: ${topic.outcome}")
+                appendLine()
+            }
         }
         if (details.meeting.decisions.isNotEmpty()) {
             appendLine("## Keputusan Utama / Key Decisions")
@@ -760,13 +822,20 @@ object SummaryMarkdownFormatter {
         }
         if (details.actionItems.isNotEmpty()) {
             appendLine("## Action Items")
+            appendLine("| Status | Tugas / Task | PIC | Tenggat / Due |")
+            appendLine("| --- | --- | --- | --- |")
             details.actionItems.sortedBy { it.sortOrder }.forEach { item ->
-                val mark = if (item.isCompleted) "x" else " "
-                val meta = listOf(item.owner, item.dueHint)
-                    .filter { it.isNotBlank() }
-                    .joinToString(", ")
-                val suffix = if (meta.isNotBlank()) " ($meta)" else ""
-                appendLine("- [$mark] ${item.description}$suffix")
+                val mark = if (item.isCompleted) "Selesai" else "Terbuka"
+                val owner = item.owner.ifBlank { "-" }
+                val due = item.dueHint.ifBlank { "-" }
+                appendLine("| $mark | ${item.description.replace("|", "/")} | $owner | $due |")
+            }
+            appendLine()
+        }
+        if (details.meeting.openIssues.isNotEmpty()) {
+            appendLine("## Isu Terbuka / Parking Lot")
+            details.meeting.openIssues.forEach { issue ->
+                appendLine("- $issue")
             }
             appendLine()
         }

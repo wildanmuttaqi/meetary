@@ -85,6 +85,14 @@ interface MeetingDao {
 
     @Query(
         """
+        SELECT COUNT(*) FROM token_usage
+        WHERE modelId = :modelId AND createdAtMillis >= :sinceMillis
+        """
+    )
+    fun observeRequestCountForModelSince(modelId: String, sinceMillis: Long): Flow<Int>
+
+    @Query(
+        """
         SELECT COALESCE(SUM(promptTokens), 0) AS promptTokens,
                COALESCE(SUM(outputTokens), 0) AS outputTokens,
                COALESCE(SUM(totalTokens), 0) AS totalTokens,
@@ -114,6 +122,15 @@ interface MeetingDao {
 
     @Query("UPDATE meetings SET decisions = :decisions, updatedAtMillis = :updatedAt WHERE id = :meetingId")
     suspend fun updateMeetingDecisions(meetingId: String, decisions: List<String>, updatedAt: Long)
+
+    @Query("UPDATE meetings SET participants = :participants, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingParticipants(meetingId: String, participants: List<String>, updatedAt: Long)
+
+    @Query("UPDATE meetings SET agenda = :agenda, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingAgenda(meetingId: String, agenda: List<String>, updatedAt: Long)
+
+    @Query("UPDATE meetings SET openIssues = :openIssues, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingOpenIssues(meetingId: String, openIssues: List<String>, updatedAt: Long)
 
     @Query("UPDATE meetings SET durationMillis = :durationMillis, updatedAtMillis = :updatedAt WHERE id = :meetingId")
     suspend fun updateMeetingDuration(meetingId: String, durationMillis: Long, updatedAt: Long)

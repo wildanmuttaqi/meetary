@@ -129,6 +129,9 @@ fun DetailScreen(
     var showTemplateDialog by remember { mutableStateOf(false) }
     var showEditOverviewDialog by remember { mutableStateOf(false) }
     var showEditDecisionsDialog by remember { mutableStateOf(false) }
+    var showEditParticipantsDialog by remember { mutableStateOf(false) }
+    var showEditAgendaDialog by remember { mutableStateOf(false) }
+    var showEditOpenIssuesDialog by remember { mutableStateOf(false) }
     var showAddActionDialog by remember { mutableStateOf(false) }
     var reminderTarget by remember { mutableStateOf<ActionItemEntity?>(null) }
 
@@ -136,6 +139,9 @@ fun DetailScreen(
     var tagDraft by remember { mutableStateOf("") }
     var overviewDraft by remember { mutableStateOf("") }
     var decisionsDraft by remember { mutableStateOf("") }
+    var participantsDraft by remember { mutableStateOf("") }
+    var agendaDraft by remember { mutableStateOf("") }
+    var openIssuesDraft by remember { mutableStateOf("") }
     var actionDescDraft by remember { mutableStateOf("") }
     var actionOwnerDraft by remember { mutableStateOf("") }
     var actionDueDraft by remember { mutableStateOf("") }
@@ -373,6 +379,126 @@ fun DetailScreen(
         )
     }
 
+    if (showEditParticipantsDialog && readyDetails != null) {
+        AlertDialog(
+            onDismissRequest = { showEditParticipantsDialog = false },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            title = { Text(text = strings.editParticipantsCta) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.editParticipantsHelper,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted
+                    )
+                    OutlinedTextField(
+                        value = participantsDraft,
+                        onValueChange = { participantsDraft = it },
+                        minLines = 3,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateParticipants(participantsDraft)
+                        showEditParticipantsDialog = false
+                    }
+                ) {
+                    Text(text = strings.saveLabel, color = colors.terracotta)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditParticipantsDialog = false }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
+    if (showEditAgendaDialog && readyDetails != null) {
+        AlertDialog(
+            onDismissRequest = { showEditAgendaDialog = false },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            title = { Text(text = strings.editAgendaCta) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.editAgendaHelper,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted
+                    )
+                    OutlinedTextField(
+                        value = agendaDraft,
+                        onValueChange = { agendaDraft = it },
+                        minLines = 3,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateAgenda(agendaDraft)
+                        showEditAgendaDialog = false
+                    }
+                ) {
+                    Text(text = strings.saveLabel, color = colors.terracotta)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditAgendaDialog = false }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
+    if (showEditOpenIssuesDialog && readyDetails != null) {
+        AlertDialog(
+            onDismissRequest = { showEditOpenIssuesDialog = false },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            title = { Text(text = strings.editOpenIssuesCta) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.editOpenIssuesHelper,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted
+                    )
+                    OutlinedTextField(
+                        value = openIssuesDraft,
+                        onValueChange = { openIssuesDraft = it },
+                        minLines = 3,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateOpenIssues(openIssuesDraft)
+                        showEditOpenIssuesDialog = false
+                    }
+                ) {
+                    Text(text = strings.saveLabel, color = colors.terracotta)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditOpenIssuesDialog = false }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
     if (showAddActionDialog && readyDetails != null) {
         AlertDialog(
             onDismissRequest = { showAddActionDialog = false },
@@ -524,6 +650,30 @@ fun DetailScreen(
                                             showOverflowMenu = false
                                             tagDraft = readyDetails.meeting.projectTag
                                             showProjectTagDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.editParticipantsCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            participantsDraft = readyDetails.meeting.participants.joinToString("\n")
+                                            showEditParticipantsDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.editAgendaCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            agendaDraft = readyDetails.meeting.agenda.joinToString("\n")
+                                            showEditAgendaDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.editOpenIssuesCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            openIssuesDraft = readyDetails.meeting.openIssues.joinToString("\n")
+                                            showEditOpenIssuesDialog = true
                                         }
                                     )
                                     DropdownMenuItem(
@@ -759,6 +909,55 @@ fun DetailScreen(
                                         }
                                     }
 
+                                    if (meeting.participants.isNotEmpty() || meeting.agenda.isNotEmpty()) {
+                                        item(key = "mom_header_block") {
+                                            Surface(
+                                                color = colors.sheetTinted,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(bottom = 18.dp)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    if (meeting.participants.isNotEmpty()) {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                            Text(
+                                                                text = strings.momParticipantsTitle,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = colors.slateInk
+                                                            )
+                                                            Text(
+                                                                text = meeting.participants.joinToString(", "),
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = colors.ink
+                                                            )
+                                                        }
+                                                    }
+                                                    if (meeting.agenda.isNotEmpty()) {
+                                                        if (meeting.participants.isNotEmpty()) NotebookRule()
+                                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Text(
+                                                                text = strings.momAgendaTitle,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = colors.slateInk
+                                                            )
+                                                            meeting.agenda.forEachIndexed { idx, agendaItem ->
+                                                                Text(
+                                                                    text = "${idx + 1}. $agendaItem",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = colors.ink
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     item(key = "overview_section") {
                                         Column {
                                             Row(
@@ -795,6 +994,65 @@ fun DetailScreen(
                                                 color = if (meeting.overview.isBlank()) colors.inkMuted else colors.ink
                                             )
                                             Spacer(modifier = Modifier.height(20.dp))
+                                            NotebookRule()
+                                        }
+                                    }
+
+                                    if (meeting.discussionTopics.isNotEmpty()) {
+                                        item(key = "discussion_topics_header") {
+                                            Text(
+                                                text = strings.momDiscussionTitle,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                color = colors.ink,
+                                                modifier = Modifier
+                                                    .padding(top = 18.dp, bottom = 10.dp)
+                                                    .semantics { heading() }
+                                            )
+                                        }
+                                        itemsIndexed(
+                                            items = meeting.discussionTopics,
+                                            key = { idx, _ -> "topic_$idx" }
+                                        ) { idx, topic ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(verticalAlignment = Alignment.Top) {
+                                                    Text(
+                                                        text = "%02d".format(idx + 1),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.slateInk,
+                                                        modifier = Modifier.padding(top = 3.dp, end = 10.dp)
+                                                    )
+                                                    Text(
+                                                        text = topic.topic,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = colors.ink,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (topic.summary.isNotBlank()) {
+                                                    Text(
+                                                        text = topic.summary,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.ink,
+                                                        modifier = Modifier.padding(start = 26.dp)
+                                                    )
+                                                }
+                                                if (topic.outcome.isNotBlank()) {
+                                                    Text(
+                                                        text = "${strings.momOutcomeLabel} ${topic.outcome}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = colors.slateInk,
+                                                        modifier = Modifier.padding(start = 26.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        item(key = "discussion_topics_rule") {
+                                            Spacer(modifier = Modifier.height(12.dp))
                                             NotebookRule()
                                         }
                                     }
@@ -943,6 +1201,63 @@ fun DetailScreen(
                                                 },
                                                 onDelete = { viewModel.deleteActionItem(actionItem.id) }
                                             )
+                                        }
+                                    }
+
+                                    if (meeting.openIssues.isNotEmpty()) {
+                                        item(key = "open_issues_section") {
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            NotebookRule()
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 18.dp, bottom = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = strings.momOpenIssuesTitle,
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    color = colors.ink,
+                                                    modifier = Modifier.semantics { heading() }
+                                                )
+                                                TextButton(
+                                                    onClick = {
+                                                        openIssuesDraft = meeting.openIssues.joinToString("\n")
+                                                        showEditOpenIssuesDialog = true
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Edit,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp),
+                                                        tint = colors.slateInk
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(text = strings.editOverviewCta, color = colors.slateInk)
+                                                }
+                                            }
+                                            meeting.openIssues.forEach { issue ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 5.dp),
+                                                    verticalAlignment = Alignment.Top
+                                                ) {
+                                                    Text(
+                                                        text = "•",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.warning,
+                                                        modifier = Modifier.padding(end = 10.dp)
+                                                    )
+                                                    Text(
+                                                        text = issue,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.ink,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 

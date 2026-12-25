@@ -112,6 +112,27 @@ class DetailViewModel(
         }
     }
 
+    fun updateParticipants(rawInput: String) {
+        viewModelScope.launch {
+            val list = rawInput.split(Regex("[,\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            container.repository.updateMeetingParticipants(meetingId, list)
+        }
+    }
+
+    fun updateAgenda(rawLines: String) {
+        viewModelScope.launch {
+            val list = rawLines.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            container.repository.updateMeetingAgenda(meetingId, list)
+        }
+    }
+
+    fun updateOpenIssues(rawLines: String) {
+        viewModelScope.launch {
+            val list = rawLines.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            container.repository.updateMeetingOpenIssues(meetingId, list)
+        }
+    }
+
     fun deleteBookmark(bookmarkId: String) {
         viewModelScope.launch {
             container.repository.deleteBookmark(bookmarkId)

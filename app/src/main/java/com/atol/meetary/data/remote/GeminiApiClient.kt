@@ -107,7 +107,13 @@ private data class GeminiErrorBody(
 @Serializable
 private data class ModelMetadataResponse(
     val name: String? = null,
-    val displayName: String? = null
+    val displayName: String? = null,
+    val supportedGenerationMethods: List<String> = emptyList()
+)
+
+@Serializable
+private data class ModelsListResponse(
+    val models: List<ModelMetadataResponse> = emptyList()
 )
 
 data class ConnectionCheckResult(
@@ -165,6 +171,49 @@ class GeminiApiClient(
                     success = false,
                     errorMessage = error.localizedMessage ?: "Network request failed"
                 )
+            }
+        }
+
+    suspend fun listAvailableModels(apiKey: String): Result<List<GeminiModelOption>> =
+        withContext(Dispatchers.IO) {
+            val cleanedKey = apiKey.trim()
+            if (cleanedKey.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("API key is empty"))
+            }
+
+            val request = Request.Builder()
+                .url("$BASE_URL/models?pageSize=100")
+                .addHeader("x-goog-api-key", cleanedKey)
+                .get()
+                .build()
+
+            runCatching {
+                httpClient.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw GeminiApiException(response.code, extractErrorMessage(response.code, body))
+                    }
+                    val parsed = json.decodeFromString<ModelsListResponse>(body)
+                    parsed.models
+                        .filter { model ->
+                            val id = model.name.orEmpty().removePrefix("models/").lowercase()
+                            model.supportedGenerationMethods.contains("generateContent") &&
+                                id.startsWith("gemini-") &&
+                                !id.contains("embedding") &&
+                                !id.contains("imagen") &&
+                                !id.contains("veo") &&
+                                !id.contains("tts") &&
+                                !id.contains("robotics")
+                        }
+                        .map { model ->
+                            val id = model.name.orEmpty().removePrefix("models/")
+                            GeminiModelCatalog.inferMetadata(
+                                modelId = id,
+                                displayName = model.displayName.orEmpty(),
+                                isLiveSynced = true
+                            )
+                        }
+                }
             }
         }
 
@@ -314,7 +363,7 @@ class GeminiApiClient(
     }
 
     private fun normalizeModelId(modelId: String): String =
-        modelId.trim().removePrefix("models/").ifEmpty { "gemini-2.5-flash" }
+        modelId.trim().removePrefix("models/").ifEmpty { GeminiModelCatalog.DEFAULT_MODEL_ID }
 
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"

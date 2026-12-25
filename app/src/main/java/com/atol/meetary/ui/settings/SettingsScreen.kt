@@ -26,18 +26,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -72,6 +78,7 @@ import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.UserSettings
+import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.security.BiometricGate
 import com.atol.meetary.ui.components.NotebookRule
 import com.atol.meetary.ui.i18n.LocalAppStrings
@@ -418,6 +425,18 @@ fun SettingsScreen(
                 }
 
                 item(key = "model_section") {
+                    var modelMenuExpanded by remember { mutableStateOf(false) }
+                    val activeModelOption = remember(state.settings.modelId, state.availableModels) {
+                        state.availableModels.firstOrNull {
+                            it.id.equals(state.settings.modelId, ignoreCase = true)
+                        } ?: GeminiModelCatalog.findById(state.settings.modelId)
+                    }
+                    val activeNote = if (state.settings.appLanguage == AppLanguage.EN) {
+                        activeModelOption.tierNoteEn
+                    } else {
+                        activeModelOption.tierNoteId
+                    }
+
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = strings.modelSectionTitle,
@@ -426,18 +445,196 @@ fun SettingsScreen(
                             modifier = Modifier.semantics { heading() }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+
+                        ExposedDropdownMenuBox(
+                            expanded = modelMenuExpanded,
+                            onExpandedChange = { modelMenuExpanded = !modelMenuExpanded },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            UserSettings.PRESET_MODELS.forEach { preset ->
-                                EditorialChoiceChip(
-                                    label = preset,
-                                    selected = state.settings.modelId == preset,
-                                    onClick = { viewModel.setModelId(preset) }
+                            OutlinedTextField(
+                                value = "${activeModelOption.displayName} (${activeModelOption.id})",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(text = strings.modelDropdownLabel) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = colors.sheet,
+                                    unfocusedContainerColor = colors.sheet,
+                                    focusedBorderColor = colors.slateInk,
+                                    unfocusedBorderColor = colors.rule,
+                                    focusedTextColor = colors.ink,
+                                    unfocusedTextColor = colors.ink
+                                )
+                            )
+
+                            ExposedDropdownMenu(
+                                expanded = modelMenuExpanded,
+                                onDismissRequest = { modelMenuExpanded = false },
+                                containerColor = colors.sheet
+                            ) {
+                                state.availableModels.forEach { option ->
+                                    val isSelected = option.id.equals(state.settings.modelId, ignoreCase = true)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = option.displayName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = if (isSelected) colors.terracotta else colors.ink
+                                                )
+                                                Text(
+                                                    text = option.id,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.inkMuted
+                                                )
+                                                Surface(
+                                                    color = if (option.freeTierAvailable) {
+                                                        colors.successContainer
+                                                    } else {
+                                                        colors.warningContainer
+                                                    },
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = option.rateLimitCompactLabel(),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (option.freeTierAvailable) {
+                                                            colors.success
+                                                        } else {
+                                                            colors.warning
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            viewModel.setModelId(option.id)
+                                            modelMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Surface(
+                            color = colors.sheetTinted,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = activeModelOption.rateLimitCompactLabel(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (activeModelOption.freeTierAvailable) colors.success else colors.warning
+                                    )
+                                }
+                                Text(
+                                    text = activeNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.ink
+                                )
+                                Text(
+                                    text = strings.rateLimitUsageLabel(
+                                        state.todayModelRequests,
+                                        activeModelOption.rpdLimit,
+                                        state.minuteModelRequests,
+                                        activeModelOption.rpmLimit
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.slateInk
+                                )
+                                activeModelOption.rpdLimit?.takeIf { it > 0 }?.let { rpd ->
+                                    val ratio = (state.todayModelRequests.toFloat() / rpd.toFloat()).coerceIn(0f, 1f)
+                                    LinearProgressIndicator(
+                                        progress = { ratio },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp),
+                                        color = if (ratio > 0.85f) colors.error else colors.slateInk,
+                                        trackColor = colors.sheet
+                                    )
+                                }
+                                Text(
+                                    text = strings.rateLimitDisclaimer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkMuted
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.syncModelsFromAiStudio(apiKeyDraft) },
+                                enabled = !state.isSyncingModels && (state.hasApiKey || apiKeyDraft.isNotBlank()),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.6f))
+                            ) {
+                                if (state.isSyncingModels) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.slateInk
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(text = strings.syncingModelsLabel, color = colors.slateInk)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = colors.slateInk,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(text = strings.syncModelsCta, color = colors.slateInk)
+                                }
+                            }
+                        }
+
+                        state.syncedModelsCount?.let { count ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.modelsSyncedStatus(count),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.success
+                            )
+                        }
+                        state.modelSyncError?.let { err ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
