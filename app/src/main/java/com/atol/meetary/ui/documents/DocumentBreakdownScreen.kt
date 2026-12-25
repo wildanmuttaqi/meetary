@@ -46,7 +46,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -438,7 +441,9 @@ fun DocumentBreakdownScreen(
                 DocumentDetailUiState.Loading -> {
                     EditorialLoadingState(
                         message = strings.detailLoading,
-                        modifier = Modifier.widthIn(max = 720.dp)
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .padding(horizontal = 16.dp)
                     )
                 }
 
@@ -449,7 +454,9 @@ fun DocumentBreakdownScreen(
                         actionLabel = strings.returnHomeCta,
                         onAction = onBack,
                         icon = Icons.Rounded.AccountTree,
-                        modifier = Modifier.widthIn(max = 720.dp)
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .padding(horizontal = 16.dp)
                     )
                 }
 
@@ -465,70 +472,91 @@ fun DocumentBreakdownScreen(
                     ) {
                         ModernSurfaceCard(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            cornerRadius = 20.dp,
-                            contentPadding = PaddingValues(18.dp)
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(16.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 ModernIconBadge(
                                     icon = LucideIcons.Network,
                                     tint = colors.slateInk,
                                     containerColor = colors.slateSoft,
-                                    size = 44.dp,
-                                    iconSize = 20.dp
+                                    size = 42.dp,
+                                    iconSize = 19.dp,
+                                    cornerRadius = 12.dp
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = doc.title,
-                                        style = MaterialTheme.typography.headlineSmall,
+                                        style = MaterialTheme.typography.titleLarge,
                                         color = colors.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.semantics { heading() }
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    if (linkedProject != null) {
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        ModernPillBadge(
+                                            text = linkedProject.name,
+                                            textColor = colors.slateInk,
+                                            containerColor = colors.slateSoft
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = colors.rule, thickness = 1.dp)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.FileText,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = doc.sourceFileName.ifBlank { doc.title },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    onClick = { viewModel.openSourceDocument() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.slateSoft,
+                                    border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.22f))
+                                ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (linkedProject != null) {
-                                            ModernPillBadge(
-                                                text = linkedProject.name,
-                                                textColor = colors.slateInk,
-                                                containerColor = colors.slateSoft
-                                            )
-                                        }
-                                        if (doc.sourceFileName.isNotBlank()) {
-                                            ModernPillBadge(
-                                                text = doc.sourceFileName,
-                                                textColor = colors.inkMuted,
-                                                containerColor = colors.sheetTinted
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Surface(
-                                        onClick = { viewModel.openSourceDocument() },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = colors.slateSoft,
-                                        border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.2f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = LucideIcons.ExternalLink,
-                                                contentDescription = null,
-                                                tint = colors.slateInk,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = strings.openSourceFileCta,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.slateInk
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = LucideIcons.ExternalLink,
+                                            contentDescription = null,
+                                            tint = colors.slateInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = strings.openSourceFileCta,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.slateInk
+                                        )
                                     }
                                 }
                             }
@@ -536,7 +564,10 @@ fun DocumentBreakdownScreen(
 
                         when (doc.status) {
                             DocumentBreakdownStatus.ANALYZING -> {
-                                EditorialLoadingState(message = strings.analyzingDocumentLabel)
+                                EditorialLoadingState(
+                                    message = strings.analyzingDocumentLabel,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
                             }
 
                             DocumentBreakdownStatus.FAILED -> {

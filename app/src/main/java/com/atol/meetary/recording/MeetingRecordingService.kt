@@ -442,7 +442,6 @@ class MeetingRecordingService : Service() {
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(compactViews)
             .setCustomBigContentView(expandedViews)
-            .setSubText(badgeText)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

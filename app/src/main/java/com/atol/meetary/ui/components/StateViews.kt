@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -57,17 +58,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.atol.meetary.data.local.AudioChunkEntity
 import com.atol.meetary.data.local.ChunkStatus
@@ -760,4 +769,74 @@ fun NotebookRule(modifier: Modifier = Modifier) {
         thickness = 1.dp,
         color = MeetaryThemeTokens.colors.rule.copy(alpha = 0.7f)
     )
+}
+
+// Pixel-coupled NestedScroll controller that morphs a single header smoothly between expanded (0f) and compact (1f).
+@Stable
+class CollapsingHeaderState(
+    private val maxCollapsePx: Float,
+    private val canCollapse: () -> Boolean,
+    private val isListAtTop: () -> Boolean
+) {
+    var collapseFraction by mutableFloatStateOf(0f)
+        private set
+
+    val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            val deltaY = available.y
+            if (maxCollapsePx <= 1f) return Offset.Zero
+            if (deltaY < 0f && collapseFraction < 1f && (canCollapse() || collapseFraction > 0f)) {
+                val prev = collapseFraction
+                val next = (prev - deltaY / maxCollapsePx).coerceIn(0f, 1f)
+                collapseFraction = next
+                val consumedY = -(next - prev) * maxCollapsePx
+                return Offset(0f, consumedY)
+            }
+            if (deltaY > 0f && collapseFraction > 0f && isListAtTop()) {
+                val prev = collapseFraction
+                val next = (prev - deltaY / maxCollapsePx).coerceIn(0f, 1f)
+                collapseFraction = next
+                val consumedY = -(next - prev) * maxCollapsePx
+                return Offset(0f, consumedY)
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (collapseFraction in 0.01f..0.99f) {
+                val target = if (collapseFraction >= 0.45f) 1f else 0f
+                animate(
+                    initialValue = collapseFraction,
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = 0.85f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) { value, _ ->
+                    collapseFraction = value
+                }
+            }
+            return Velocity.Zero
+        }
+    }
+
+    fun resetExpanded() {
+        collapseFraction = 0f
+    }
+}
+
+@Composable
+fun rememberCollapsingHeaderState(
+    collapseRange: Dp = 156.dp,
+    canCollapse: () -> Boolean,
+    isListAtTop: () -> Boolean
+): CollapsingHeaderState {
+    val maxPx = with(LocalDensity.current) { collapseRange.toPx() }
+    return remember(maxPx) {
+        CollapsingHeaderState(
+            maxCollapsePx = maxPx,
+            canCollapse = canCollapse,
+            isListAtTop = isListAtTop
+        )
+    }
 }

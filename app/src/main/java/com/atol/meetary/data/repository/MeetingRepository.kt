@@ -1413,7 +1413,7 @@ class MeetingRepository(
                 updatedAt = System.currentTimeMillis()
             )
             processingCenter.finishTaskFailure("meeting_${meeting.id}", "Tidak ada suara terdeteksi", "${meeting.title} · $errMsg")
-            return false
+            return true
         }
 
         val settings = settingsStore.getCurrentSettings()

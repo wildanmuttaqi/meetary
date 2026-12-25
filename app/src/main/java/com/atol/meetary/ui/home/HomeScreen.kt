@@ -82,14 +82,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.MeetingListItem
 import com.atol.meetary.data.local.MeetingStatus
@@ -111,6 +117,7 @@ import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.SelectionCheckBadge
 import com.atol.meetary.ui.components.SelectionTopAppBar
+import com.atol.meetary.ui.components.rememberCollapsingHeaderState
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.projects.DocumentBreakdownRow
 import com.atol.meetary.ui.projects.PasteDocumentDialog
@@ -157,21 +164,27 @@ fun HomeScreen(
     val docsListState = rememberLazyListState()
     val projectsListState = rememberLazyListState()
 
-    val isMeetingsScrolled by remember {
-        derivedStateOf {
-            meetingsListState.firstVisibleItemIndex > 0 || meetingsListState.firstVisibleItemScrollOffset > 110
+    val meetingsCollapseState = rememberCollapsingHeaderState(
+        collapseRange = 160.dp,
+        canCollapse = { meetingsListState.canScrollForward },
+        isListAtTop = {
+            meetingsListState.firstVisibleItemIndex == 0 && meetingsListState.firstVisibleItemScrollOffset == 0
         }
-    }
-    val isDocsScrolled by remember {
-        derivedStateOf {
-            docsListState.firstVisibleItemIndex > 0 || docsListState.firstVisibleItemScrollOffset > 96
+    )
+    val docsCollapseState = rememberCollapsingHeaderState(
+        collapseRange = 148.dp,
+        canCollapse = { docsListState.canScrollForward },
+        isListAtTop = {
+            docsListState.firstVisibleItemIndex == 0 && docsListState.firstVisibleItemScrollOffset == 0
         }
-    }
-    val isProjectsScrolled by remember {
-        derivedStateOf {
-            projectsListState.firstVisibleItemIndex > 0 || projectsListState.firstVisibleItemScrollOffset > 72
+    )
+    val projectsCollapseState = rememberCollapsingHeaderState(
+        collapseRange = 96.dp,
+        canCollapse = { projectsListState.canScrollForward },
+        isListAtTop = {
+            projectsListState.firstVisibleItemIndex == 0 && projectsListState.firstVisibleItemScrollOffset == 0
         }
-    }
+    )
 
     val inSelectionMode = selectedIds.isNotEmpty()
 
@@ -181,6 +194,9 @@ fun HomeScreen(
 
     LaunchedEffect(activeTab) {
         selectedIds = emptySet()
+        meetingsCollapseState.resetExpanded()
+        docsCollapseState.resetExpanded()
+        projectsCollapseState.resetExpanded()
     }
 
     fun toggleSelection(id: String) {
@@ -458,25 +474,22 @@ fun HomeScreen(
             ) { tab ->
                 when (tab) {
                     0 -> {
-                        val reducedMotion = MeetaryThemeTokens.reducedMotion
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            AnimatedVisibility(
-                                visible = isMeetingsScrolled && !inSelectionMode && !state.isLoading,
-                                enter = expandVertically(
-                                    animationSpec = if (reducedMotion) tween(0) else spring(
-                                        dampingRatio = 0.84f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
-                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
-                                    fadeOut(tween(if (reducedMotion) 0 else 120))
-                            ) {
-                                CompactMeetingsStickyBar(
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(meetingsCollapseState.nestedScrollConnection)
+                        ) {
+                            if (!inSelectionMode && !state.isLoading) {
+                                MorphingMeetingsHeader(
+                                    collapseFraction = meetingsCollapseState.collapseFraction,
                                     recordingState = state.recordingState,
+                                    meetingCount = state.meetings.size,
+                                    openTasksCount = state.openTasksCount,
                                     isImporting = state.isImportingAudio,
+                                    hasSearchableItems = state.meetings.isNotEmpty(),
                                     searchQuery = state.searchQuery,
-                                    searchExpanded = showCompactMeetingSearch || state.searchQuery.isNotEmpty(),
-                                    onToggleSearch = {
+                                    compactSearchOpen = showCompactMeetingSearch,
+                                    onToggleCompactSearch = {
                                         if (showCompactMeetingSearch && state.searchQuery.isNotEmpty()) {
                                             viewModel.onSearchQueryChanged("")
                                         }
@@ -496,32 +509,11 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 8.dp,
+                                    top = 6.dp,
                                     bottom = 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (state.recordingState.isActive) {
-                                    item(key = "active_recording_banner") {
-                                        ActiveRecordingBanner(
-                                            title = state.recordingState.meetingTitle,
-                                            elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
-                                            chunkIndex = state.recordingState.currentChunkIndex,
-                                            onOpen = onStartRecording
-                                        )
-                                    }
-                                } else if (!state.isLoading) {
-                                    item(key = "studio_hero_card") {
-                                        StudioCaptureHeroCard(
-                                            meetingCount = state.meetings.size,
-                                            openTasksCount = state.openTasksCount,
-                                            isImporting = state.isImportingAudio,
-                                            onStartRecording = onStartRecording,
-                                            onImportAudio = ::openAudioImportFlow
-                                        )
-                                    }
-                                }
-
                                 if (state.isImportingAudio) {
                                     item(key = "importing_audio") {
                                         EditorialLoadingState(message = strings.importingAudioLabel)
@@ -536,52 +528,6 @@ fun HomeScreen(
                                             isError = false,
                                             actionLabel = strings.configureApiKeyCta,
                                             onAction = onOpenSettings
-                                        )
-                                    }
-                                }
-
-                                if (state.meetings.isNotEmpty()) {
-                                    item(key = "search_bar") {
-                                        OutlinedTextField(
-                                            value = state.searchQuery,
-                                            onValueChange = viewModel::onSearchQueryChanged,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            placeholder = {
-                                                Text(
-                                                    text = strings.searchPlaceholder,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = colors.inkMuted
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = LucideIcons.Search,
-                                                    contentDescription = null,
-                                                    tint = colors.inkMuted,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                if (state.searchQuery.isNotEmpty()) {
-                                                    IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Close,
-                                                            contentDescription = strings.clearSearch,
-                                                            tint = colors.inkMuted
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedContainerColor = colors.sheet,
-                                                unfocusedContainerColor = colors.sheet,
-                                                focusedBorderColor = colors.slateInk,
-                                                unfocusedBorderColor = colors.rule,
-                                                focusedTextColor = colors.ink,
-                                                unfocusedTextColor = colors.ink
-                                            )
                                         )
                                     }
                                 }
@@ -674,7 +620,6 @@ fun HomeScreen(
                     }
 
                     1 -> {
-                        val reducedMotion = MeetaryThemeTokens.reducedMotion
                         val launchDocumentPicker = {
                             documentPicker.launch(
                                 arrayOf(
@@ -685,23 +630,20 @@ fun HomeScreen(
                                 )
                             )
                         }
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            AnimatedVisibility(
-                                visible = isDocsScrolled && !inSelectionMode && !state.isLoading,
-                                enter = expandVertically(
-                                    animationSpec = if (reducedMotion) tween(0) else spring(
-                                        dampingRatio = 0.84f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
-                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
-                                    fadeOut(tween(if (reducedMotion) 0 else 120))
-                            ) {
-                                CompactDocumentsStickyBar(
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(docsCollapseState.nestedScrollConnection)
+                        ) {
+                            if (!inSelectionMode && !state.isLoading) {
+                                MorphingDocumentsHeader(
+                                    collapseFraction = docsCollapseState.collapseFraction,
+                                    documentCount = state.documents.size,
                                     isAnalyzing = state.isAnalyzingDocument,
+                                    hasSearchableItems = state.documents.isNotEmpty(),
                                     searchQuery = state.documentSearchQuery,
-                                    searchExpanded = showCompactDocSearch || state.documentSearchQuery.isNotEmpty(),
-                                    onToggleSearch = {
+                                    compactSearchOpen = showCompactDocSearch,
+                                    onToggleCompactSearch = {
                                         if (showCompactDocSearch && state.documentSearchQuery.isNotEmpty()) {
                                             viewModel.onDocumentSearchQueryChanged("")
                                         }
@@ -721,7 +663,7 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 8.dp,
+                                    top = 6.dp,
                                     bottom = 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -734,124 +676,6 @@ fun HomeScreen(
                                             isError = false,
                                             actionLabel = strings.configureApiKeyCta,
                                             onAction = onOpenSettings
-                                        )
-                                    }
-                                }
-
-                                item(key = "doc_actions_bar") {
-                                    ModernSurfaceCard(
-                                        cornerRadius = 20.dp,
-                                        contentPadding = PaddingValues(18.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            ModernIconBadge(
-                                                icon = LucideIcons.Network,
-                                                tint = colors.slateInk,
-                                                containerColor = colors.slateSoft,
-                                                size = 44.dp,
-                                                iconSize = 20.dp,
-                                                cornerRadius = 12.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = strings.navDocuments,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = colors.ink
-                                                )
-                                                Text(
-                                                    text = strings.projectDocumentsCount(state.documents.size),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = colors.inkMuted
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Button(
-                                                onClick = launchDocumentPicker,
-                                                enabled = !state.isAnalyzingDocument,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(vertical = 12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = colors.terracotta,
-                                                    contentColor = colors.onTerracotta
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = LucideIcons.Upload,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(7.dp))
-                                                Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
-                                            }
-                                            OutlinedButton(
-                                                onClick = { showPasteDocDialog = true },
-                                                enabled = !state.isAnalyzingDocument,
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                                border = BorderStroke(1.dp, colors.rule)
-                                            ) {
-                                                Icon(
-                                                    imageVector = LucideIcons.FileText,
-                                                    contentDescription = null,
-                                                    tint = colors.ink,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(7.dp))
-                                                Text(text = strings.pasteTextShortCta, color = colors.ink)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (state.documents.isNotEmpty()) {
-                                    item(key = "doc_search_bar") {
-                                        OutlinedTextField(
-                                            value = state.documentSearchQuery,
-                                            onValueChange = viewModel::onDocumentSearchQueryChanged,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            placeholder = {
-                                                Text(
-                                                    text = strings.searchDocumentsPlaceholder,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = colors.inkMuted
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = LucideIcons.Search,
-                                                    contentDescription = null,
-                                                    tint = colors.inkMuted,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                if (state.documentSearchQuery.isNotEmpty()) {
-                                                    IconButton(onClick = { viewModel.onDocumentSearchQueryChanged("") }) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Close,
-                                                            contentDescription = strings.clearSearch,
-                                                            tint = colors.inkMuted
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedContainerColor = colors.sheet,
-                                                unfocusedContainerColor = colors.sheet,
-                                                focusedBorderColor = colors.slateInk,
-                                                unfocusedBorderColor = colors.rule,
-                                                focusedTextColor = colors.ink,
-                                                unfocusedTextColor = colors.ink
-                                            )
                                         )
                                     }
                                 }
@@ -910,20 +734,14 @@ fun HomeScreen(
                     }
 
                     2 -> {
-                        val reducedMotion = MeetaryThemeTokens.reducedMotion
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            AnimatedVisibility(
-                                visible = isProjectsScrolled && !inSelectionMode && !state.isLoading,
-                                enter = expandVertically(
-                                    animationSpec = if (reducedMotion) tween(0) else spring(
-                                        dampingRatio = 0.84f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
-                                exit = shrinkVertically(tween(if (reducedMotion) 0 else 150)) +
-                                    fadeOut(tween(if (reducedMotion) 0 else 120))
-                            ) {
-                                CompactProjectsStickyBar(
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(projectsCollapseState.nestedScrollConnection)
+                        ) {
+                            if (!inSelectionMode && !state.isLoading) {
+                                MorphingProjectsHeader(
+                                    collapseFraction = projectsCollapseState.collapseFraction,
                                     projectCount = state.projects.size,
                                     onCreateProject = { showCreateProjectDialog = true }
                                 )
@@ -937,92 +755,35 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 8.dp,
+                                    top = 6.dp,
                                     bottom = 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                            item(key = "projects_header_card") {
-                                ModernSurfaceCard(
-                                    cornerRadius = 20.dp,
-                                    contentPadding = PaddingValues(18.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            ModernIconBadge(
-                                                icon = LucideIcons.Folder,
-                                                tint = colors.slateInk,
-                                                containerColor = colors.slateSoft,
-                                                size = 44.dp,
-                                                iconSize = 20.dp,
-                                                cornerRadius = 12.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column {
-                                                Text(
-                                                    text = strings.navProjects,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = colors.ink
-                                                )
-                                                Text(
-                                                    text = "${state.projects.size}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = colors.inkMuted
-                                                )
-                                            }
-                                        }
-                                        Button(
-                                            onClick = { showCreateProjectDialog = true },
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.terracotta,
-                                                contentColor = colors.onTerracotta
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = LucideIcons.Plus,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelLarge)
-                                        }
+                                if (state.projects.isEmpty() && !state.isLoading) {
+                                    item(key = "projects_empty") {
+                                        EditorialEmptyState(
+                                            title = strings.emptyProjectsTitle,
+                                            body = strings.emptyProjectsBody,
+                                            actionLabel = strings.createProjectCta,
+                                            onAction = { showCreateProjectDialog = true },
+                                            icon = LucideIcons.Folder
+                                        )
                                     }
-                                }
-                            }
-
-                            if (state.projects.isEmpty() && !state.isLoading) {
-                                item(key = "projects_empty") {
-                                    EditorialEmptyState(
-                                        title = strings.emptyProjectsTitle,
-                                        body = strings.emptyProjectsBody,
-                                        actionLabel = strings.createProjectCta,
-                                        onAction = { showCreateProjectDialog = true },
-                                        icon = LucideIcons.Folder
-                                    )
-                                }
-                            } else {
-                                items(state.projects, key = { it.project.id }) { proj ->
-                                    val isSelected = proj.project.id in selectedIds
-                                    ProjectRow(
-                                        item = proj,
-                                        selectionMode = inSelectionMode,
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (inSelectionMode) {
-                                                toggleSelection(proj.project.id)
-                                            } else {
-                                                onOpenProject(proj.project.id)
-                                            }
-                                        },
+                                } else {
+                                    items(state.projects, key = { it.project.id }) { proj ->
+                                        val isSelected = proj.project.id in selectedIds
+                                        ProjectRow(
+                                            item = proj,
+                                            selectionMode = inSelectionMode,
+                                            selected = isSelected,
+                                            onClick = {
+                                                if (inSelectionMode) {
+                                                    toggleSelection(proj.project.id)
+                                                } else {
+                                                    onOpenProject(proj.project.id)
+                                                }
+                                            },
                                             onLongClick = { toggleSelection(proj.project.id) }
                                         )
                                     }
@@ -1036,152 +797,307 @@ fun HomeScreen(
     }
 }
 
+private fun Modifier.collapseHeightFraction(fraction: Float): Modifier =
+    this.clipToBounds()
+        .graphicsLayer { alpha = fraction.coerceIn(0f, 1f) }
+        .layout { measurable, constraints ->
+            val clamped = fraction.coerceIn(0f, 1f)
+            if (clamped <= 0.005f) {
+                layout(constraints.minWidth, 0) {}
+            } else {
+                val placeable = measurable.measure(constraints)
+                val targetHeight = (placeable.height * clamped).roundToInt()
+                layout(placeable.width, targetHeight) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
+        }
+
+private fun Modifier.revealWidthFraction(fraction: Float): Modifier =
+    this.clipToBounds()
+        .graphicsLayer { alpha = fraction.coerceIn(0f, 1f) }
+        .layout { measurable, constraints ->
+            val clamped = fraction.coerceIn(0f, 1f)
+            if (clamped <= 0.005f) {
+                layout(0, constraints.minHeight) {}
+            } else {
+                val placeable = measurable.measure(constraints)
+                val targetWidth = (placeable.width * clamped).roundToInt()
+                layout(targetWidth, placeable.height) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
+        }
+
+// Single unified Meetings header that morphs smoothly in-place from Hero Card + Search into Compact Bar.
 @Composable
-private fun CompactMeetingsStickyBar(
+private fun MorphingMeetingsHeader(
+    collapseFraction: Float,
     recordingState: com.atol.meetary.recording.RecordingSessionState,
+    meetingCount: Int,
+    openTasksCount: Int,
     isImporting: Boolean,
+    hasSearchableItems: Boolean,
     searchQuery: String,
-    searchExpanded: Boolean,
-    onToggleSearch: () -> Unit,
+    compactSearchOpen: Boolean,
+    onToggleCompactSearch: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onStartRecording: () -> Unit,
     onImportAudio: () -> Unit
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
-    val reducedMotion = MeetaryThemeTokens.reducedMotion
+    val f = collapseFraction.coerceIn(0f, 1f)
+    val infoExpand = (1f - f * 1.45f).coerceIn(0f, 1f)
+    val searchIconReveal = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val fullSearchExpand = if (compactSearchOpen || searchQuery.isNotEmpty()) 1f else (1f - f * 1.3f).coerceIn(0f, 1f)
 
-    Surface(
+    val cardCorner = lerp(22.dp, 15.dp, f)
+    val cardPadH = lerp(18.dp, 10.dp, f)
+    val cardPadV = lerp(18.dp, 8.dp, f)
+    val btnHeight = lerp(46.dp, 38.dp, f)
+    val btnCorner = lerp(14.dp, 11.dp, f)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = colors.sheet,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, colors.rule),
-        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+            .padding(horizontal = 16.dp)
+            .padding(top = lerp(8.dp, 4.dp, f), bottom = lerp(6.dp, 4.dp, f))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = colors.heroSurface,
+            shape = RoundedCornerShape(cardCorner),
+            border = BorderStroke(
+                width = if (recordingState.isActive) 1.5.dp else 1.dp,
+                color = if (recordingState.isActive) colors.terracotta else if (colors.isDark) colors.rule else Color(0xFF252E3E)
+            ),
+            shadowElevation = if (colors.isDark) 0.dp else lerp(4.dp, 3.dp, f)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = cardPadH, vertical = cardPadV)) {
                 if (recordingState.isActive) {
-                    Button(
-                        onClick = onStartRecording,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.terracotta,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${MeetingRepository.formatTimestamp(recordingState.elapsedMillis)} · ${strings.openActiveSession}",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = onStartRecording,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.terracotta,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = LucideIcons.Mic,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.compactRecordShortCta,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                    Surface(
-                        onClick = onImportAudio,
-                        enabled = !isImporting,
-                        modifier = Modifier.height(38.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.sheetTinted,
-                        border = BorderStroke(1.dp, colors.rule)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onStartRecording)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(lerp(11.dp, 9.dp, f))
+                                    .clip(CircleShape)
+                                    .background(colors.terracotta)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = recordingState.meetingTitle.ifBlank { strings.resumeRecordingBanner },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onHeroSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${MeetingRepository.formatTimestamp(recordingState.elapsedMillis)}  #${recordingState.currentChunkIndex}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFF8F7F)
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onStartRecording,
+                            modifier = Modifier.height(lerp(40.dp, 36.dp, f)),
+                            shape = RoundedCornerShape(btnCorner),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.terracotta,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        ) {
+                            Text(text = strings.openActiveSession, style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (hasSearchableItems) {
+                            Box(modifier = Modifier.revealWidthFraction(searchIconReveal)) {
+                                Surface(
+                                    onClick = onToggleCompactSearch,
+                                    modifier = Modifier.size(btnHeight),
+                                    shape = RoundedCornerShape(btnCorner),
+                                    color = if (compactSearchOpen || searchQuery.isNotEmpty()) {
+                                        colors.terracotta.copy(alpha = 0.24f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.1f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (compactSearchOpen || searchQuery.isNotEmpty()) {
+                                            colors.terracotta.copy(alpha = 0.55f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        }
+                                    )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (compactSearchOpen && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
+                                            contentDescription = strings.searchPlaceholder,
+                                            tint = colors.onHeroSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.collapseHeightFraction(infoExpand)) {
+                        Text(
+                            text = strings.homeSubtitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onHeroSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.09f),
+                                shape = RoundedCornerShape(20.dp)
+                            ) {
+                                Text(
+                                    text = strings.projectMeetingsCount(meetingCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onHeroMuted,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            if (openTasksCount > 0) {
+                                Surface(
+                                    color = colors.terracotta.copy(alpha = 0.24f),
+                                    shape = RoundedCornerShape(20.dp)
+                                ) {
+                                    Text(
+                                        text = "$openTasksCount ${strings.openTasksLabel.lowercase()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFC1B8),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onStartRecording,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(btnHeight),
+                            shape = RoundedCornerShape(btnCorner),
+                            contentPadding = PaddingValues(horizontal = lerp(14.dp, 10.dp, f), vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.terracotta,
+                                contentColor = Color.White
+                            )
                         ) {
                             Icon(
-                                imageVector = LucideIcons.FileAudio,
-                                contentDescription = strings.importAudioCta,
-                                tint = colors.ink,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = LucideIcons.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(lerp(18.dp, 16.dp, f))
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(lerp(8.dp, 6.dp, f)))
                             Text(
-                                text = strings.importShortCta,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.ink
+                                text = if (f > 0.55f) strings.compactRecordShortCta else strings.startRecordingCta,
+                                style = if (f > 0.55f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        Spacer(modifier = Modifier.width(lerp(10.dp, 8.dp, f)))
+                        Surface(
+                            onClick = onImportAudio,
+                            enabled = !isImporting,
+                            modifier = Modifier.height(btnHeight),
+                            shape = RoundedCornerShape(btnCorner),
+                            color = Color.White.copy(alpha = 0.09f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = lerp(14.dp, 12.dp, f)),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = LucideIcons.FileAudio,
+                                    contentDescription = strings.importAudioCta,
+                                    tint = colors.onHeroSurface,
+                                    modifier = Modifier.size(lerp(18.dp, 16.dp, f))
+                                )
+                                Spacer(modifier = Modifier.width(lerp(7.dp, 6.dp, f)))
+                                Text(
+                                    text = strings.importShortCta,
+                                    style = if (f > 0.55f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                    color = colors.onHeroSurface
+                                )
+                            }
+                        }
+                        if (hasSearchableItems) {
+                            Row(
+                                modifier = Modifier.revealWidthFraction(searchIconReveal),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    onClick = onToggleCompactSearch,
+                                    modifier = Modifier.size(btnHeight),
+                                    shape = RoundedCornerShape(btnCorner),
+                                    color = if (compactSearchOpen || searchQuery.isNotEmpty()) {
+                                        colors.terracotta.copy(alpha = 0.24f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.09f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (compactSearchOpen || searchQuery.isNotEmpty()) {
+                                            colors.terracotta.copy(alpha = 0.55f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        }
+                                    )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (compactSearchOpen && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
+                                            contentDescription = strings.searchPlaceholder,
+                                            tint = colors.onHeroSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
-                Surface(
-                    onClick = onToggleSearch,
-                    modifier = Modifier.size(38.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (searchExpanded || searchQuery.isNotEmpty()) colors.accentSoft else colors.sheetTinted,
-                    border = BorderStroke(
-                        1.dp,
-                        if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta.copy(alpha = 0.4f) else colors.rule
-                    )
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (searchExpanded && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
-                            contentDescription = strings.searchPlaceholder,
-                            tint = if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta else colors.ink,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
             }
+        }
 
-            AnimatedVisibility(
-                visible = searchExpanded,
-                enter = expandVertically(tween(if (reducedMotion) 0 else 160)) + fadeIn(tween(if (reducedMotion) 0 else 150)),
-                exit = shrinkVertically(tween(if (reducedMotion) 0 else 130)) + fadeOut(tween(if (reducedMotion) 0 else 100))
-            ) {
+        if (hasSearchableItems) {
+            Box(modifier = Modifier.collapseHeightFraction(fullSearchExpand)) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChanged,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .padding(top = 10.dp),
                     placeholder = {
                         Text(
                             text = strings.searchPlaceholder,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1192,7 +1108,7 @@ private fun CompactMeetingsStickyBar(
                             imageVector = LucideIcons.Search,
                             contentDescription = null,
                             tint = colors.inkMuted,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     },
                     trailingIcon = {
@@ -1201,18 +1117,16 @@ private fun CompactMeetingsStickyBar(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = strings.clearSearch,
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = colors.inkMuted
                                 )
                             }
                         }
                     },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.paper,
-                        unfocusedContainerColor = colors.paper,
+                        focusedContainerColor = colors.sheet,
+                        unfocusedContainerColor = colors.sheet,
                         focusedBorderColor = colors.slateInk,
                         unfocusedBorderColor = colors.rule,
                         focusedTextColor = colors.ink,
@@ -1224,33 +1138,72 @@ private fun CompactMeetingsStickyBar(
     }
 }
 
+// Single unified Documents header that morphs smoothly in-place on scroll.
 @Composable
-private fun CompactDocumentsStickyBar(
+private fun MorphingDocumentsHeader(
+    collapseFraction: Float,
+    documentCount: Int,
     isAnalyzing: Boolean,
+    hasSearchableItems: Boolean,
     searchQuery: String,
-    searchExpanded: Boolean,
-    onToggleSearch: () -> Unit,
+    compactSearchOpen: Boolean,
+    onToggleCompactSearch: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onUploadDocument: () -> Unit,
     onPasteText: () -> Unit
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
-    val reducedMotion = MeetaryThemeTokens.reducedMotion
+    val f = collapseFraction.coerceIn(0f, 1f)
+    val infoExpand = (1f - f * 1.45f).coerceIn(0f, 1f)
+    val searchIconReveal = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val fullSearchExpand = if (compactSearchOpen || searchQuery.isNotEmpty()) 1f else (1f - f * 1.3f).coerceIn(0f, 1f)
 
-    Surface(
+    val cardCorner = lerp(20.dp, 15.dp, f)
+    val cardPadH = lerp(18.dp, 10.dp, f)
+    val cardPadV = lerp(16.dp, 8.dp, f)
+    val btnHeight = lerp(44.dp, 38.dp, f)
+    val btnCorner = lerp(14.dp, 11.dp, f)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = colors.sheet,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, colors.rule),
-        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+            .padding(horizontal = 16.dp)
+            .padding(top = lerp(8.dp, 4.dp, f), bottom = lerp(6.dp, 4.dp, f))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        ModernSurfaceCard(
+            cornerRadius = cardCorner,
+            contentPadding = PaddingValues(horizontal = cardPadH, vertical = cardPadV)
+        ) {
+            Column(modifier = Modifier.collapseHeightFraction(infoExpand)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModernIconBadge(
+                        icon = LucideIcons.Network,
+                        tint = colors.slateInk,
+                        containerColor = colors.slateSoft,
+                        size = 42.dp,
+                        iconSize = 19.dp,
+                        cornerRadius = 12.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.navDocuments,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.ink
+                        )
+                        Text(
+                            text = strings.projectDocumentsCount(documentCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.inkMuted
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
@@ -1258,88 +1211,91 @@ private fun CompactDocumentsStickyBar(
                     enabled = !isAnalyzing,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        .height(btnHeight),
+                    shape = RoundedCornerShape(btnCorner),
+                    contentPadding = PaddingValues(horizontal = lerp(14.dp, 10.dp, f), vertical = 0.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.terracotta,
-                        contentColor = Color.White
+                        contentColor = colors.onTerracotta
                     )
                 ) {
                     Icon(
                         imageVector = LucideIcons.Upload,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(lerp(17.dp, 16.dp, f))
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(lerp(7.dp, 6.dp, f)))
                     Text(
-                        text = strings.compactUploadShortCta,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
+                        text = if (f > 0.55f) strings.compactUploadShortCta else strings.uploadDocumentCta,
+                        style = if (f > 0.55f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
+                Spacer(modifier = Modifier.width(lerp(10.dp, 8.dp, f)))
+                OutlinedButton(
                     onClick = onPasteText,
                     enabled = !isAnalyzing,
-                    modifier = Modifier.height(38.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.sheetTinted,
+                    modifier = Modifier.height(btnHeight),
+                    shape = RoundedCornerShape(btnCorner),
+                    contentPadding = PaddingValues(horizontal = lerp(15.dp, 11.dp, f), vertical = 0.dp),
                     border = BorderStroke(1.dp, colors.rule)
                 ) {
+                    Icon(
+                        imageVector = LucideIcons.FileText,
+                        contentDescription = null,
+                        tint = colors.ink,
+                        modifier = Modifier.size(lerp(17.dp, 16.dp, f))
+                    )
+                    Spacer(modifier = Modifier.width(lerp(7.dp, 5.dp, f)))
+                    Text(
+                        text = strings.pasteTextShortCta,
+                        color = colors.ink,
+                        style = if (f > 0.55f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                    )
+                }
+                if (hasSearchableItems) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.revealWidthFraction(searchIconReveal),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = LucideIcons.FileText,
-                            contentDescription = strings.pasteTextShortCta,
-                            tint = colors.ink,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.pasteTextShortCta,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.ink
-                        )
-                    }
-                }
-                Surface(
-                    onClick = onToggleSearch,
-                    modifier = Modifier.size(38.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (searchExpanded || searchQuery.isNotEmpty()) colors.accentSoft else colors.sheetTinted,
-                    border = BorderStroke(
-                        1.dp,
-                        if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta.copy(alpha = 0.4f) else colors.rule
-                    )
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (searchExpanded && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
-                            contentDescription = strings.searchDocumentsPlaceholder,
-                            tint = if (searchExpanded || searchQuery.isNotEmpty()) colors.terracotta else colors.ink,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            onClick = onToggleCompactSearch,
+                            modifier = Modifier.size(btnHeight),
+                            shape = RoundedCornerShape(btnCorner),
+                            color = if (compactSearchOpen || searchQuery.isNotEmpty()) colors.accentSoft else colors.sheetTinted,
+                            border = BorderStroke(
+                                1.dp,
+                                if (compactSearchOpen || searchQuery.isNotEmpty()) colors.terracotta.copy(alpha = 0.45f) else colors.rule
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (compactSearchOpen && searchQuery.isEmpty()) LucideIcons.X else LucideIcons.Search,
+                                    contentDescription = strings.searchDocumentsPlaceholder,
+                                    tint = if (compactSearchOpen || searchQuery.isNotEmpty()) colors.terracotta else colors.ink,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
 
-            AnimatedVisibility(
-                visible = searchExpanded,
-                enter = expandVertically(tween(if (reducedMotion) 0 else 160)) + fadeIn(tween(if (reducedMotion) 0 else 150)),
-                exit = shrinkVertically(tween(if (reducedMotion) 0 else 130)) + fadeOut(tween(if (reducedMotion) 0 else 100))
-            ) {
+        if (hasSearchableItems) {
+            Box(modifier = Modifier.collapseHeightFraction(fullSearchExpand)) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChanged,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .padding(top = 10.dp),
                     placeholder = {
                         Text(
                             text = strings.searchDocumentsPlaceholder,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1350,7 +1306,7 @@ private fun CompactDocumentsStickyBar(
                             imageVector = LucideIcons.Search,
                             contentDescription = null,
                             tint = colors.inkMuted,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     },
                     trailingIcon = {
@@ -1359,18 +1315,16 @@ private fun CompactDocumentsStickyBar(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = strings.clearSearch,
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = colors.inkMuted
                                 )
                             }
                         }
                     },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.paper,
-                        unfocusedContainerColor = colors.paper,
+                        focusedContainerColor = colors.sheet,
+                        unfocusedContainerColor = colors.sheet,
                         focusedBorderColor = colors.slateInk,
                         unfocusedBorderColor = colors.rule,
                         focusedTextColor = colors.ink,
@@ -1382,61 +1336,82 @@ private fun CompactDocumentsStickyBar(
     }
 }
 
+// Single unified Projects header that morphs smoothly in-place on scroll.
 @Composable
-private fun CompactProjectsStickyBar(
+private fun MorphingProjectsHeader(
+    collapseFraction: Float,
     projectCount: Int,
     onCreateProject: () -> Unit
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
+    val f = collapseFraction.coerceIn(0f, 1f)
 
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = colors.sheet,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, colors.rule),
-        shadowElevation = if (colors.isDark) 2.dp else 4.dp
+            .padding(horizontal = 16.dp)
+            .padding(top = lerp(8.dp, 4.dp, f), bottom = lerp(6.dp, 4.dp, f))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        ModernSurfaceCard(
+            cornerRadius = lerp(20.dp, 15.dp, f),
+            contentPadding = PaddingValues(
+                horizontal = lerp(18.dp, 12.dp, f),
+                vertical = lerp(16.dp, 8.dp, f)
+            )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = LucideIcons.Folder,
-                    contentDescription = null,
-                    tint = colors.slateInk,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "${strings.navProjects} ($projectCount)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.ink
-                )
-            }
-            Button(
-                onClick = onCreateProject,
-                modifier = Modifier.height(36.dp),
-                shape = RoundedCornerShape(11.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.terracotta,
-                    contentColor = Color.White
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = LucideIcons.Plus,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ModernIconBadge(
+                        icon = LucideIcons.Folder,
+                        tint = colors.slateInk,
+                        containerColor = colors.slateSoft,
+                        size = lerp(42.dp, 34.dp, f),
+                        iconSize = lerp(19.dp, 16.dp, f),
+                        cornerRadius = lerp(12.dp, 10.dp, f)
+                    )
+                    Spacer(modifier = Modifier.width(lerp(12.dp, 10.dp, f)))
+                    Column {
+                        Text(
+                            text = strings.navProjects,
+                            style = if (f > 0.5f) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            color = colors.ink
+                        )
+                        Text(
+                            text = "$projectCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkMuted
+                        )
+                    }
+                }
+                Button(
+                    onClick = onCreateProject,
+                    modifier = Modifier.height(lerp(42.dp, 36.dp, f)),
+                    shape = RoundedCornerShape(lerp(14.dp, 11.dp, f)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    ),
+                    contentPadding = PaddingValues(horizontal = lerp(16.dp, 12.dp, f), vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.Plus,
+                        contentDescription = null,
+                        modifier = Modifier.size(lerp(17.dp, 15.dp, f))
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.createProjectCta,
+                        style = if (f > 0.5f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }

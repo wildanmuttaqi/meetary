@@ -67,10 +67,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.DocumentBreakdownStatus
@@ -90,6 +92,7 @@ import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.SelectionCheckBadge
 import com.atol.meetary.ui.components.SelectionTopAppBar
+import com.atol.meetary.ui.components.rememberCollapsingHeaderState
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import kotlinx.coroutines.Dispatchers
@@ -123,16 +126,20 @@ fun ProjectDetailScreen(
 
     val projMeetingsListState = rememberLazyListState()
     val projDocsListState = rememberLazyListState()
-    val isProjMeetingsScrolled by remember {
-        derivedStateOf {
-            projMeetingsListState.firstVisibleItemIndex > 0 || projMeetingsListState.firstVisibleItemScrollOffset > 72
+    val projMeetingsCollapse = rememberCollapsingHeaderState(
+        collapseRange = 80.dp,
+        canCollapse = { projMeetingsListState.canScrollForward },
+        isListAtTop = {
+            projMeetingsListState.firstVisibleItemIndex == 0 && projMeetingsListState.firstVisibleItemScrollOffset == 0
         }
-    }
-    val isProjDocsScrolled by remember {
-        derivedStateOf {
-            projDocsListState.firstVisibleItemIndex > 0 || projDocsListState.firstVisibleItemScrollOffset > 72
+    )
+    val projDocsCollapse = rememberCollapsingHeaderState(
+        collapseRange = 80.dp,
+        canCollapse = { projDocsListState.canScrollForward },
+        isListAtTop = {
+            projDocsListState.firstVisibleItemIndex == 0 && projDocsListState.firstVisibleItemScrollOffset == 0
         }
-    }
+    )
 
     val inSelectionMode = selectedIds.isNotEmpty()
     BackHandler(enabled = inSelectionMode) {
@@ -140,6 +147,8 @@ fun ProjectDetailScreen(
     }
     LaunchedEffect(selectedTab) {
         selectedIds = emptySet()
+        projMeetingsCollapse.resetExpanded()
+        projDocsCollapse.resetExpanded()
     }
     fun toggleSelection(id: String) {
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
@@ -404,7 +413,9 @@ fun ProjectDetailScreen(
                 ProjectDetailUiState.Loading -> {
                     EditorialLoadingState(
                         message = strings.loadingArchive,
-                        modifier = Modifier.widthIn(max = 720.dp)
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .padding(horizontal = 16.dp)
                     )
                 }
 
@@ -415,7 +426,9 @@ fun ProjectDetailScreen(
                         actionLabel = strings.returnHomeCta,
                         onAction = onBack,
                         icon = Icons.Rounded.FolderOpen,
-                        modifier = Modifier.widthIn(max = 720.dp)
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .padding(horizontal = 16.dp)
                     )
                 }
 
@@ -488,36 +501,33 @@ fun ProjectDetailScreen(
                             modifier = Modifier.weight(1f),
                             label = "project_tab_transition"
                         ) { tab ->
-                        val reducedMotion = MeetaryThemeTokens.reducedMotion
                         if (tab == 0) {
+                            val f = projMeetingsCollapse.collapseFraction
                             val openProjAudioImport = {
                                 pendingImportTemplate = state.defaultTemplate
                                 showImportTemplateSheet = true
                             }
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                AnimatedVisibility(
-                                    visible = isProjMeetingsScrolled && !inSelectionMode,
-                                    enter = expandVertically(
-                                        animationSpec = if (reducedMotion) tween(0) else spring(
-                                            dampingRatio = 0.84f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    ) + fadeIn(tween(if (reducedMotion) 0 else 160)),
-                                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 140)) +
-                                        fadeOut(tween(if (reducedMotion) 0 else 110))
-                                ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(projMeetingsCollapse.nestedScrollConnection)
+                            ) {
+                                if (!inSelectionMode) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            .padding(
+                                                horizontal = 16.dp,
+                                                vertical = lerp(10.dp, 5.dp, f)
+                                            ),
+                                        horizontalArrangement = Arrangement.spacedBy(lerp(10.dp, 8.dp, f))
                                     ) {
                                         Button(
                                             onClick = { onStartRecordingInProject(project.id) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(38.dp),
-                                            shape = RoundedCornerShape(12.dp),
+                                                .height(lerp(46.dp, 38.dp, f)),
+                                            shape = RoundedCornerShape(lerp(14.dp, 11.dp, f)),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
@@ -527,27 +537,34 @@ fun ProjectDetailScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Mic,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(lerp(18.dp, 16.dp, f))
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.compactRecordShortCta, style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = if (f > 0.5f) strings.compactRecordShortCta else strings.recordInProjectCta,
+                                                style = if (f > 0.5f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = openProjAudioImport,
                                             enabled = !state.isImportingAudio,
-                                            modifier = Modifier.height(38.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(lerp(46.dp, 38.dp, f)),
+                                            shape = RoundedCornerShape(lerp(14.dp, 11.dp, f)),
+                                            contentPadding = PaddingValues(horizontal = lerp(16.dp, 12.dp, f), vertical = 0.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.AudioFile,
                                                 contentDescription = null,
                                                 tint = colors.ink,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(lerp(18.dp, 16.dp, f))
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.importShortCta, color = colors.ink, style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = strings.importShortCta,
+                                                color = colors.ink,
+                                                style = if (f > 0.5f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                     }
                                 }
@@ -557,50 +574,9 @@ fun ProjectDetailScreen(
                                         .weight(1f)
                                         .fillMaxWidth()
                                         .navigationBarsPadding(),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    item(key = "proj_rec_actions") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Button(
-                                                onClick = { onStartRecordingInProject(project.id) },
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(vertical = 12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = colors.terracotta,
-                                                    contentColor = colors.onTerracotta
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Mic,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = strings.recordInProjectCta)
-                                            }
-                                            OutlinedButton(
-                                                onClick = openProjAudioImport,
-                                                enabled = !state.isImportingAudio,
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                                border = BorderStroke(1.dp, colors.rule)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AudioFile,
-                                                    contentDescription = null,
-                                                    tint = colors.ink,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = strings.importShortCta, color = colors.ink)
-                                            }
-                                        }
-                                    }
 
                                 if (state.isImportingAudio) {
                                     item(key = "proj_audio_loading") {
@@ -694,6 +670,7 @@ fun ProjectDetailScreen(
                                 }
                             }
                         } else {
+                            val f = projDocsCollapse.collapseFraction
                             val launchProjDocPicker = {
                                 documentPicker.launch(
                                     arrayOf(
@@ -704,31 +681,28 @@ fun ProjectDetailScreen(
                                     )
                                 )
                             }
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                AnimatedVisibility(
-                                    visible = isProjDocsScrolled && !inSelectionMode,
-                                    enter = expandVertically(
-                                        animationSpec = if (reducedMotion) tween(0) else spring(
-                                            dampingRatio = 0.84f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    ) + fadeIn(tween(if (reducedMotion) 0 else 160)),
-                                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 140)) +
-                                        fadeOut(tween(if (reducedMotion) 0 else 110))
-                                ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(projDocsCollapse.nestedScrollConnection)
+                            ) {
+                                if (!inSelectionMode) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            .padding(
+                                                horizontal = 16.dp,
+                                                vertical = lerp(10.dp, 5.dp, f)
+                                            ),
+                                        horizontalArrangement = Arrangement.spacedBy(lerp(10.dp, 8.dp, f))
                                     ) {
                                         Button(
                                             onClick = launchProjDocPicker,
                                             enabled = !state.isAnalyzingDocument,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(38.dp),
-                                            shape = RoundedCornerShape(12.dp),
+                                                .height(lerp(46.dp, 38.dp, f)),
+                                            shape = RoundedCornerShape(lerp(14.dp, 11.dp, f)),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
@@ -738,27 +712,34 @@ fun ProjectDetailScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.UploadFile,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(lerp(18.dp, 16.dp, f))
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.compactUploadShortCta, style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = if (f > 0.5f) strings.compactUploadShortCta else strings.uploadDocumentCta,
+                                                style = if (f > 0.5f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = { showPasteDocDialog = true },
                                             enabled = !state.isAnalyzingDocument,
-                                            modifier = Modifier.height(38.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(lerp(46.dp, 38.dp, f)),
+                                            shape = RoundedCornerShape(lerp(14.dp, 11.dp, f)),
+                                            contentPadding = PaddingValues(horizontal = lerp(16.dp, 12.dp, f), vertical = 0.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Description,
                                                 contentDescription = null,
                                                 tint = colors.ink,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(lerp(18.dp, 16.dp, f))
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = strings.pasteTextShortCta, color = colors.ink, style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = strings.pasteTextShortCta,
+                                                color = colors.ink,
+                                                style = if (f > 0.5f) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                     }
                                 }
@@ -768,51 +749,9 @@ fun ProjectDetailScreen(
                                         .weight(1f)
                                         .fillMaxWidth()
                                         .navigationBarsPadding(),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    item(key = "proj_doc_actions") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Button(
-                                                onClick = launchProjDocPicker,
-                                                enabled = !state.isAnalyzingDocument,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(vertical = 12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = colors.terracotta,
-                                                    contentColor = colors.onTerracotta
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.UploadFile,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = strings.uploadDocumentCta)
-                                            }
-                                            OutlinedButton(
-                                                onClick = { showPasteDocDialog = true },
-                                                enabled = !state.isAnalyzingDocument,
-                                                shape = RoundedCornerShape(14.dp),
-                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                                border = BorderStroke(1.dp, colors.rule)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Description,
-                                                    contentDescription = null,
-                                                    tint = colors.ink,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = strings.pasteTextShortCta, color = colors.ink)
-                                            }
-                                        }
-                                    }
 
                                 if (state.isAnalyzingDocument) {
                                     item(key = "proj_doc_loading") {

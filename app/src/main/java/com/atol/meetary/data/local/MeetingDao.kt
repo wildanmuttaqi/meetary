@@ -129,7 +129,7 @@ interface MeetingDao {
     @Query("UPDATE audio_chunks SET status = 'QUEUED', updatedAtMillis = :nowMillis WHERE status = 'PROCESSING' AND updatedAtMillis < :olderThanMillis")
     suspend fun resetStaleProcessingChunks(olderThanMillis: Long, nowMillis: Long)
 
-    @Query("SELECT * FROM meetings WHERE status IN ('FINALIZING', 'ATTENTION_NEEDED')")
+    @Query("SELECT * FROM meetings WHERE status = 'FINALIZING'")
     suspend fun getMeetingsAwaitingSummary(): List<MeetingEntity>
 
     @Query("SELECT * FROM meeting_bookmarks WHERE meetingId = :meetingId ORDER BY offsetMillis ASC")

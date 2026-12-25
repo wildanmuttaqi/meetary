@@ -19,7 +19,6 @@ import com.atol.meetary.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicInteger
 
 data class ActiveProcessingTask(
     val id: String,
@@ -38,7 +37,6 @@ class ProcessingNotificationCenter(private val context: Context) {
     private val tasks = LinkedHashMap<String, ActiveProcessingTask>()
     private val _activeTasks = MutableStateFlow<List<ActiveProcessingTask>>(emptyList())
     val activeTasks: StateFlow<List<ActiveProcessingTask>> = _activeTasks.asStateFlow()
-    private val resultNotifCounter = AtomicInteger(4400)
 
     init {
         ensureChannels()
@@ -75,7 +73,7 @@ class ProcessingNotificationCenter(private val context: Context) {
         resultDetail: String
     ) {
         val nextActive = removeTaskAndGetNext(id)
-        postResultNotification(title = resultTitle, detail = resultDetail, isError = false)
+        postResultNotification(taskId = id, title = resultTitle, detail = resultDetail, isError = false)
         syncForegroundAfterRemoval(nextActive)
     }
 
@@ -85,7 +83,7 @@ class ProcessingNotificationCenter(private val context: Context) {
         errorDetail: String
     ) {
         val nextActive = removeTaskAndGetNext(id)
-        postResultNotification(title = resultTitle, detail = errorDetail, isError = true)
+        postResultNotification(taskId = id, title = resultTitle, detail = errorDetail, isError = true)
         syncForegroundAfterRemoval(nextActive)
     }
 
@@ -148,11 +146,12 @@ class ProcessingNotificationCenter(private val context: Context) {
         }
     }
 
-    private fun postResultNotification(title: String, detail: String, isError: Boolean) {
+    private fun postResultNotification(taskId: String, title: String, detail: String, isError: Boolean) {
         ensureChannels()
+        val notifId = 4400 + (taskId.hashCode() and 0x0FFF)
         val openIntent = PendingIntent.getActivity(
             appContext,
-            resultNotifCounter.incrementAndGet(),
+            notifId,
             Intent(appContext, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
@@ -183,17 +182,17 @@ class ProcessingNotificationCenter(private val context: Context) {
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(compactViews)
             .setCustomBigContentView(expandedViews)
-            .setSubText(statusText)
             .setCategory(if (isError) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
             .build()
 
         runCatching {
             val manager = appContext.getSystemService(NotificationManager::class.java)
-            manager.notify(resultNotifCounter.incrementAndGet(), notification)
+            manager.notify(notifId, notification)
         }
     }
 
