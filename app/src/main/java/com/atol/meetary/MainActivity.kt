@@ -3,7 +3,9 @@ package com.atol.meetary
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -60,14 +62,23 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runCatching { enableEdgeToEdge() }
 
         val container = (application as MeetaryApp).container
+        val initialTheme = container.settingsStore.getCachedThemePreference()
+        val systemNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDark = when (initialTheme) {
+            ThemePreference.SYSTEM -> systemNight
+            ThemePreference.LIGHT -> false
+            ThemePreference.DARK -> true
+        }
+        applyWindowThemeChrome(initialDark)
+
         val previousCrashLog = CrashReporter.readLastCrash(this)
 
         setContent {
             val settings by container.settingsStore.settingsFlow
-                .collectAsStateWithLifecycle(initialValue = UserSettings())
+                .collectAsStateWithLifecycle(initialValue = UserSettings(themePreference = initialTheme))
 
             var activeCrashLog by remember { mutableStateOf(previousCrashLog) }
 
@@ -78,17 +89,7 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(isDark) {
-                runCatching {
-                    val barStyle = if (isDark) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    }
-                    enableEdgeToEdge(
-                        statusBarStyle = barStyle,
-                        navigationBarStyle = barStyle
-                    )
-                }
+                applyWindowThemeChrome(isDark)
             }
 
             val strings = stringsFor(settings.appLanguage)
@@ -140,6 +141,22 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         isUnlocked = false
+    }
+
+    private fun applyWindowThemeChrome(isDark: Boolean) {
+        runCatching {
+            val bgColor = if (isDark) 0xFF0A0D12.toInt() else 0xFFF3F5F8.toInt()
+            window.setBackgroundDrawable(ColorDrawable(bgColor))
+            val barStyle = if (isDark) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            }
+            enableEdgeToEdge(
+                statusBarStyle = barStyle,
+                navigationBarStyle = barStyle
+            )
+        }
     }
 
     private fun triggerBiometricUnlock(title: String, subtitle: String) {

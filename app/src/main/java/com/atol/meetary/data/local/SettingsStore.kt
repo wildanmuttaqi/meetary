@@ -34,6 +34,10 @@ data class UserSettings(
 
 class SettingsStore(private val context: Context) {
 
+    // Synchronous mirror for themePreference so Activity cold start never flashes light before DataStore loads.
+    private val themeCachePrefs =
+        context.applicationContext.getSharedPreferences("meetary_theme_cache", Context.MODE_PRIVATE)
+
     private object Keys {
         val MODEL_ID = stringPreferencesKey("model_id")
         val CHUNK_MINUTES = intPreferencesKey("chunk_minutes")
@@ -70,6 +74,11 @@ class SettingsStore(private val context: Context) {
         )
     }
 
+    fun getCachedThemePreference(): ThemePreference {
+        val raw = themeCachePrefs.getString("theme_preference", null) ?: return ThemePreference.SYSTEM
+        return runCatching { ThemePreference.valueOf(raw) }.getOrDefault(ThemePreference.SYSTEM)
+    }
+
     suspend fun getCurrentSettings(): UserSettings = settingsFlow.first()
 
     suspend fun setModelId(modelId: String) {
@@ -82,6 +91,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun setThemePreference(theme: ThemePreference) {
+        themeCachePrefs.edit().putString("theme_preference", theme.name).apply()
         context.meetaryDataStore.edit { it[Keys.THEME] = theme.name }
     }
 

@@ -8,7 +8,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -56,9 +59,14 @@ fun MeetaryNavHost(container: AppContainer) {
     val navController = rememberNavController()
     val reducedMotion = MeetaryThemeTokens.reducedMotion
 
+    val colors = MeetaryThemeTokens.colors
+
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper),
         enterTransition = {
             if (reducedMotion) {
                 EnterTransition.None
@@ -76,7 +84,7 @@ fun MeetaryNavHost(container: AppContainer) {
                 slideOutHorizontally(
                     animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                     targetOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
-                ) + fadeOut(animationSpec = tween(durationMillis = 180))
+                ) + fadeOut(animationSpec = tween(durationMillis = 220), targetAlpha = 0.88f)
             }
         },
         popEnterTransition = {
