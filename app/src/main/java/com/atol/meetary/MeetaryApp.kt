@@ -11,6 +11,7 @@ import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.recording.ChunkAudioPlayer
 import com.atol.meetary.recording.RecordingController
 import com.atol.meetary.security.CrashReporter
+import com.atol.meetary.worker.ProcessingNotificationCenter
 
 class AppContainer(application: Application) {
     val database: MeetaryDatabase = MeetaryDatabase.getInstance(application)
@@ -19,6 +20,7 @@ class AppContainer(application: Application) {
     val geminiApiClient: GeminiApiClient = GeminiApiClient()
     val audioImportChunker: AudioImportChunker = AudioImportChunker(application)
     val documentReader: DocumentReader = DocumentReader(application)
+    val processingCenter: ProcessingNotificationCenter = ProcessingNotificationCenter(application)
     val chunkAudioPlayer: ChunkAudioPlayer = ChunkAudioPlayer()
     val repository: MeetingRepository = MeetingRepository(
         context = application,
@@ -27,7 +29,8 @@ class AppContainer(application: Application) {
         settingsStore = settingsStore,
         geminiApiClient = geminiApiClient,
         audioImportChunker = audioImportChunker,
-        documentReader = documentReader
+        documentReader = documentReader,
+        processingCenter = processingCenter
     )
     val recordingController: RecordingController = RecordingController(application)
 }

@@ -45,6 +45,7 @@ import com.atol.meetary.export.EditorialExporter
 import com.atol.meetary.recording.AudioImportChunker
 import com.atol.meetary.worker.ActionReminderScheduler
 import com.atol.meetary.worker.ChunkSyncWorker
+import com.atol.meetary.worker.ProcessingNotificationCenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,7 +67,8 @@ class MeetingRepository(
     private val settingsStore: SettingsStore,
     private val geminiApiClient: GeminiApiClient,
     private val audioImportChunker: AudioImportChunker,
-    private val documentReader: DocumentReader
+    private val documentReader: DocumentReader,
+    private val processingCenter: ProcessingNotificationCenter
 ) {
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val processingMutex = Mutex()
@@ -235,15 +237,25 @@ class MeetingRepository(
         pdfBytes: ByteArray?
     ) {
         val existing = dao.getDocumentBreakdown(docId) ?: return
+        val taskId = "doc_$docId"
+        processingCenter.startOrUpdateTask(
+            id = taskId,
+            title = "Sedang membuat mind map & SOP...",
+            detail = "$titleHint · Menganalisis dokumen dengan Gemini",
+            indeterminate = true
+        )
+
         val apiKey = apiKeyVault.getApiKey()
         if (apiKey.isBlank()) {
+            val errMsg = "Google AI Studio API key is not set."
             dao.updateDocumentBreakdown(
                 existing.copy(
                     status = DocumentBreakdownStatus.FAILED,
-                    errorMessage = "Google AI Studio API key is not set.",
+                    errorMessage = errMsg,
                     updatedAtMillis = System.currentTimeMillis()
                 )
             )
+            processingCenter.finishTaskFailure(taskId, "Gagal membuat mind map", "$titleHint · $errMsg")
             return
         }
         val settings = settingsStore.getCurrentSettings()
@@ -256,18 +268,31 @@ class MeetingRepository(
         )
 
         runCatching {
-            val call = geminiApiClient.analyzeDocumentBreakdown(
-                apiKey = apiKey,
-                modelId = settings.modelId,
-                prompt = prompt,
-                fallbackTitle = titleHint,
-                pdfBytes = pdfBytes
-            )
+            val call = executeWithRateLimitRetry(
+                onRateLimitWait = { waitMs ->
+                    val waitSec = (waitMs / 1000L).coerceAtLeast(1L)
+                    processingCenter.startOrUpdateTask(
+                        id = taskId,
+                        title = "Menunggu batas kuota Gemini...",
+                        detail = "$titleHint · Melanjutkan mind map dalam $waitSec dtk",
+                        indeterminate = true
+                    )
+                }
+            ) {
+                geminiApiClient.analyzeDocumentBreakdown(
+                    apiKey = apiKey,
+                    modelId = settings.modelId,
+                    prompt = prompt,
+                    fallbackTitle = titleHint,
+                    pdfBytes = pdfBytes
+                )
+            }
             recordTokenUsage(null, settings.modelId, TokenOperation.DOCUMENT, call.usage)
             val result = call.value
+            val resolvedTitle = result.suggestedTitle.ifBlank { titleHint }
             dao.updateDocumentBreakdown(
                 existing.copy(
-                    title = result.suggestedTitle.ifBlank { titleHint },
+                    title = resolvedTitle,
                     documentSummary = result.documentSummary.trim(),
                     processSteps = result.processSteps.map { it.trim() }.filter { it.isNotEmpty() },
                     brainstormPrompts = result.brainstormPrompts.map { it.trim() }.filter { it.isNotEmpty() },
@@ -278,13 +303,24 @@ class MeetingRepository(
                     updatedAtMillis = System.currentTimeMillis()
                 )
             )
+            processingCenter.finishTaskSuccess(
+                id = taskId,
+                resultTitle = "Mind map & SOP selesai",
+                resultDetail = "$resolvedTitle · ${result.mindMapRoot.children.size} cabang utama siap dibuka"
+            )
         }.onFailure { err ->
+            val errMsg = err.localizedMessage ?: "Failed to analyze document"
             dao.updateDocumentBreakdown(
                 existing.copy(
                     status = DocumentBreakdownStatus.FAILED,
-                    errorMessage = err.localizedMessage ?: "Failed to analyze document",
+                    errorMessage = errMsg,
                     updatedAtMillis = System.currentTimeMillis()
                 )
+            )
+            processingCenter.finishTaskFailure(
+                id = taskId,
+                resultTitle = "Gagal membuat mind map",
+                errorDetail = "$titleHint · $errMsg"
             )
         }
     }
@@ -428,11 +464,38 @@ class MeetingRepository(
         val linkedProject = projectId?.let { dao.getProject(it) }
         val resolvedTag = projectTag.trim().ifBlank { linkedProject?.name.orEmpty() }
         val meetingId = UUID.randomUUID().toString()
-        val imported = audioImportChunker.importAndSplit(
-            uri = uri,
-            meetingId = meetingId,
-            chunkDurationMinutes = settings.chunkDurationMinutes
+        val importTaskId = "import_$meetingId"
+
+        processingCenter.startOrUpdateTask(
+            id = importTaskId,
+            title = "Sedang memecah audio...",
+            detail = "Menyiapkan dan memotong audio per ${settings.chunkDurationMinutes} menit",
+            indeterminate = true
         )
+
+        val imported = try {
+            audioImportChunker.importAndSplit(
+                uri = uri,
+                meetingId = meetingId,
+                chunkDurationMinutes = settings.chunkDurationMinutes,
+                onStatus = { statusText ->
+                    processingCenter.startOrUpdateTask(
+                        id = importTaskId,
+                        title = "Sedang memecah audio...",
+                        detail = statusText,
+                        indeterminate = true
+                    )
+                }
+            )
+        } catch (err: Throwable) {
+            processingCenter.finishTaskFailure(
+                id = importTaskId,
+                resultTitle = "Gagal mengimpor audio",
+                errorDetail = err.localizedMessage ?: "File audio tidak dapat diproses"
+            )
+            throw err
+        }
+
         val meeting = MeetingEntity(
             id = meetingId,
             title = imported.displayTitle,
@@ -462,6 +525,7 @@ class MeetingRepository(
             dao.insertChunk(chunk)
         }
 
+        processingCenter.clearTaskSilently(importTaskId)
         triggerBackgroundProcessing()
         return meetingId
     }
@@ -589,7 +653,7 @@ class MeetingRepository(
         }
     }
 
-    // Runs sequentially under a mutex with RPM pacing and 429 retry so long meetings never drop tail segments.
+    // Runs sequentially under a mutex with RPM pacing, 429 retry, and live foreground notifications.
     suspend fun processPendingQueue(): Boolean = processingMutex.withLock {
         val nowStart = System.currentTimeMillis()
         dao.resetStaleProcessingChunks(olderThanMillis = nowStart - 180_000L, nowMillis = nowStart)
@@ -600,65 +664,116 @@ class MeetingRepository(
         var encounteredFailure = false
         var lastRequestFinishedAt = 0L
         val triedInThisPass = mutableSetOf<String>()
+        val queueTaskId = "meeting_queue"
+        var startedQueueNotification = false
 
-        while (true) {
-            val nextChunk = dao.getPendingOrFailedChunks()
-                .firstOrNull { it.id !in triedInThisPass }
-                ?: break
+        try {
+            while (true) {
+                val nextChunk = dao.getPendingOrFailedChunks()
+                    .firstOrNull { it.id !in triedInThisPass }
+                    ?: break
 
-            triedInThisPass += nextChunk.id
+                triedInThisPass += nextChunk.id
 
-            if (apiKey.isBlank()) {
-                markChunkFailed(nextChunk, "Google AI Studio API key is not set.")
-                encounteredFailure = true
-                continue
-            }
-
-            val meeting = dao.getMeeting(nextChunk.meetingId) ?: continue
-
-            if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
-                val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
-                if (elapsed < minSpacingMs) {
-                    delay(minSpacingMs - elapsed)
+                if (apiKey.isBlank()) {
+                    markChunkFailed(nextChunk, "Google AI Studio API key is not set.")
+                    encounteredFailure = true
+                    continue
                 }
-            }
 
-            val success = processSingleChunk(nextChunk, meeting, apiKey, settings.modelId)
-            lastRequestFinishedAt = System.currentTimeMillis()
-            if (!success) {
-                encounteredFailure = true
-            }
-        }
+                val meeting = dao.getMeeting(nextChunk.meetingId) ?: continue
+                val allMeetingChunks = dao.getChunksForMeeting(meeting.id)
+                val totalCount = allMeetingChunks.size.coerceAtLeast(1)
+                val doneCount = allMeetingChunks.count { it.status == ChunkStatus.DONE || it.status == ChunkStatus.SKIPPED_SILENT }
 
-        val meetingsToFinalize = dao.getMeetingsAwaitingSummary()
-        for (meeting in meetingsToFinalize) {
-            val chunks = dao.getChunksForMeeting(meeting.id)
-            if (chunks.isEmpty()) continue
-            val hasUnfinished = chunks.any { it.status == ChunkStatus.QUEUED || it.status == ChunkStatus.PROCESSING }
-            val hasFailed = chunks.any { it.status == ChunkStatus.FAILED }
-            when {
-                hasUnfinished -> continue
-                hasFailed -> {
-                    val firstError = chunks.firstOrNull { it.status == ChunkStatus.FAILED }?.errorMessage
-                    dao.updateMeetingStatus(
-                        meetingId = meeting.id,
-                        status = MeetingStatus.ATTENTION_NEEDED,
-                        lastError = firstError,
-                        updatedAt = System.currentTimeMillis()
-                    )
+                startedQueueNotification = true
+                if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
+                    val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
+                    if (elapsed < minSpacingMs) {
+                        val waitMs = minSpacingMs - elapsed
+                        processingCenter.startOrUpdateTask(
+                            id = queueTaskId,
+                            title = "Menyiapkan segmen berikutnya ($doneCount/$totalCount)...",
+                            detail = "${meeting.title} · Jeda kuota RPM untuk segmen #${nextChunk.sequenceIndex}",
+                            progressCurrent = doneCount,
+                            progressTotal = totalCount,
+                            indeterminate = false
+                        )
+                        delay(waitMs)
+                    }
+                }
+
+                processingCenter.startOrUpdateTask(
+                    id = queueTaskId,
+                    title = "Memproses transkrip ($doneCount/$totalCount)",
+                    detail = "${meeting.title} · Segmen #${nextChunk.sequenceIndex} sedang dianalisis Gemini",
+                    progressCurrent = doneCount,
+                    progressTotal = totalCount,
+                    indeterminate = false
+                )
+
+                val success = processSingleChunk(
+                    chunk = nextChunk,
+                    meeting = meeting,
+                    apiKey = apiKey,
+                    modelId = settings.modelId,
+                    queueTaskId = queueTaskId,
+                    doneCount = doneCount,
+                    totalCount = totalCount
+                )
+                lastRequestFinishedAt = System.currentTimeMillis()
+                if (!success) {
                     encounteredFailure = true
                 }
-                else -> {
-                    if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
-                        val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
-                        if (elapsed < minSpacingMs) {
-                            delay(minSpacingMs - elapsed)
-                        }
+            }
+
+            val meetingsToFinalize = dao.getMeetingsAwaitingSummary()
+            for (meeting in meetingsToFinalize) {
+                val chunks = dao.getChunksForMeeting(meeting.id)
+                if (chunks.isEmpty()) continue
+                val hasUnfinished = chunks.any { it.status == ChunkStatus.QUEUED || it.status == ChunkStatus.PROCESSING }
+                val hasFailed = chunks.any { it.status == ChunkStatus.FAILED }
+                when {
+                    hasUnfinished -> continue
+                    hasFailed -> {
+                        val firstError = chunks.firstOrNull { it.status == ChunkStatus.FAILED }?.errorMessage
+                            ?: "Sebagian segmen gagal diproses"
+                        dao.updateMeetingStatus(
+                            meetingId = meeting.id,
+                            status = MeetingStatus.ATTENTION_NEEDED,
+                            lastError = firstError,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        processingCenter.finishTaskFailure(
+                            id = "meeting_${meeting.id}",
+                            resultTitle = "Proses rapat butuh perhatian",
+                            errorDetail = "${meeting.title} · $firstError"
+                        )
+                        encounteredFailure = true
                     }
-                    val merged = finalizeMeetingSummaryInternal(meeting, chunks, apiKey, settings.modelId)
-                    lastRequestFinishedAt = System.currentTimeMillis()
-                    if (!merged) encounteredFailure = true
+                    else -> {
+                        startedQueueNotification = true
+                        processingCenter.startOrUpdateTask(
+                            id = queueTaskId,
+                            title = "Sedang merangkum MoM rapat...",
+                            detail = "${meeting.title} · Menggabungkan ${chunks.size} segmen menjadi ringkasan akhir",
+                            indeterminate = true
+                        )
+                        if (lastRequestFinishedAt > 0L && minSpacingMs > 0L) {
+                            val elapsed = System.currentTimeMillis() - lastRequestFinishedAt
+                            if (elapsed < minSpacingMs) {
+                                delay(minSpacingMs - elapsed)
+                            }
+                        }
+                        val merged = finalizeMeetingSummaryInternal(meeting, chunks, apiKey, settings.modelId, queueTaskId)
+                        lastRequestFinishedAt = System.currentTimeMillis()
+                        if (!merged) encounteredFailure = true
+                    }
                 }
+            }
+        } finally {
+            if (startedQueueNotification) {
+                processingCenter.clearTaskSilently(queueTaskId)
             }
         }
 
@@ -857,7 +972,10 @@ class MeetingRepository(
         chunk: AudioChunkEntity,
         meeting: MeetingEntity,
         apiKey: String,
-        modelId: String
+        modelId: String,
+        queueTaskId: String,
+        doneCount: Int,
+        totalCount: Int
     ): Boolean {
         val file = File(chunk.filePath)
         if (!file.exists() || file.length() == 0L) {
@@ -886,7 +1004,19 @@ class MeetingRepository(
         )
 
         return runCatching {
-            val callResult = executeWithRateLimitRetry {
+            val callResult = executeWithRateLimitRetry(
+                onRateLimitWait = { waitMs ->
+                    val waitSec = (waitMs / 1000L).coerceAtLeast(1L)
+                    processingCenter.startOrUpdateTask(
+                        id = queueTaskId,
+                        title = "Menunggu batas kuota Gemini ($doneCount/$totalCount)",
+                        detail = "${meeting.title} · Mengulang segmen #${chunk.sequenceIndex} dalam $waitSec dtk",
+                        progressCurrent = doneCount,
+                        progressTotal = totalCount,
+                        indeterminate = false
+                    )
+                }
+            ) {
                 geminiApiClient.analyzeAudioChunk(
                     apiKey = apiKey,
                     modelId = modelId,
@@ -920,15 +1050,18 @@ class MeetingRepository(
         meeting: MeetingEntity,
         chunks: List<AudioChunkEntity>,
         apiKey: String,
-        modelId: String
+        modelId: String,
+        queueTaskId: String
     ): Boolean {
         if (apiKey.isBlank()) {
+            val errMsg = "Google AI Studio API key is not set."
             dao.updateMeetingStatus(
                 meetingId = meeting.id,
                 status = MeetingStatus.ATTENTION_NEEDED,
-                lastError = "Google AI Studio API key is not set.",
+                lastError = errMsg,
                 updatedAt = System.currentTimeMillis()
             )
+            processingCenter.finishTaskFailure("meeting_${meeting.id}", "Ringkasan rapat gagal", "${meeting.title} · $errMsg")
             return false
         }
 
@@ -940,12 +1073,14 @@ class MeetingRepository(
         }
 
         if (extracts.isEmpty()) {
+            val errMsg = "No extracted segment notes available to summarize."
             dao.updateMeetingStatus(
                 meetingId = meeting.id,
                 status = MeetingStatus.ATTENTION_NEEDED,
-                lastError = "No extracted segment notes available to summarize.",
+                lastError = errMsg,
                 updatedAt = System.currentTimeMillis()
             )
+            processingCenter.finishTaskFailure("meeting_${meeting.id}", "Ringkasan rapat gagal", "${meeting.title} · $errMsg")
             return false
         }
 
@@ -962,7 +1097,17 @@ class MeetingRepository(
         )
 
         return runCatching {
-            val callResult = executeWithRateLimitRetry {
+            val callResult = executeWithRateLimitRetry(
+                onRateLimitWait = { waitMs ->
+                    val waitSec = (waitMs / 1000L).coerceAtLeast(1L)
+                    processingCenter.startOrUpdateTask(
+                        id = queueTaskId,
+                        title = "Menunggu batas kuota Gemini...",
+                        detail = "${meeting.title} · Melanjutkan ringkasan MoM dalam $waitSec dtk",
+                        indeterminate = true
+                    )
+                }
+            ) {
                 geminiApiClient.mergeMeetingSummary(
                     apiKey = apiKey,
                     modelId = modelId,
@@ -1017,13 +1162,24 @@ class MeetingRepository(
                     runCatching { File(chunk.filePath).delete() }
                 }
             }
+            processingCenter.finishTaskSuccess(
+                id = "meeting_${meeting.id}",
+                resultTitle = "Ringkasan rapat selesai",
+                resultDetail = "$resolvedTitle · ${chunks.size} segmen selesai dirangkum"
+            )
             true
         }.getOrElse { error ->
+            val errMsg = error.localizedMessage ?: "Failed to generate final summary"
             dao.updateMeetingStatus(
                 meetingId = meeting.id,
                 status = MeetingStatus.ATTENTION_NEEDED,
-                lastError = error.localizedMessage ?: "Failed to generate final summary",
+                lastError = errMsg,
                 updatedAt = System.currentTimeMillis()
+            )
+            processingCenter.finishTaskFailure(
+                id = "meeting_${meeting.id}",
+                resultTitle = "Ringkasan rapat gagal",
+                errorDetail = "${meeting.title} · $errMsg"
             )
             false
         }
@@ -1063,6 +1219,7 @@ class MeetingRepository(
 
     private suspend fun <T> executeWithRateLimitRetry(
         maxAttempts: Int = 4,
+        onRateLimitWait: ((Long) -> Unit)? = null,
         block: suspend () -> T
     ): T {
         var attempt = 0
@@ -1076,6 +1233,7 @@ class MeetingRepository(
                     throw error
                 }
                 val waitMillis = parseRetryAfterMillis(error.message, attempt)
+                onRateLimitWait?.invoke(waitMillis)
                 delay(waitMillis)
             }
         }

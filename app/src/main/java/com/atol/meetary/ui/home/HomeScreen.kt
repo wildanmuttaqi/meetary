@@ -1,7 +1,12 @@
 package com.atol.meetary.ui.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -116,6 +121,7 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
@@ -125,17 +131,39 @@ fun HomeScreen(
     var projectDescDraft by remember { mutableStateOf("") }
     var pasteTitleDraft by remember { mutableStateOf("") }
     var pasteBodyDraft by remember { mutableStateOf("") }
+    var askedNotifOnce by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    fun ensureNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !askedNotifOnce &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            askedNotifOnce = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.importAudioFile(uri)
+        if (uri != null) {
+            ensureNotificationPermissionIfNeeded()
+            viewModel.importAudioFile(uri)
+        }
     }
 
     val documentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.breakdownDocumentUri(uri)
+        if (uri != null) {
+            ensureNotificationPermissionIfNeeded()
+            viewModel.breakdownDocumentUri(uri)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -214,6 +242,7 @@ fun HomeScreen(
             onBodyChange = { pasteBodyDraft = it },
             onDismiss = { showPasteDocDialog = false },
             onSubmit = {
+                ensureNotificationPermissionIfNeeded()
                 viewModel.breakdownPastedDocument(pasteTitleDraft, pasteBodyDraft)
                 pasteTitleDraft = ""
                 pasteBodyDraft = ""
