@@ -3,8 +3,15 @@ package com.atol.meetary
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.atol.meetary.data.local.AppLanguage
+import com.atol.meetary.ui.i18n.EnglishStrings
+import com.atol.meetary.ui.i18n.IndonesianStrings
+import com.atol.meetary.ui.i18n.stringsFor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.jar.JarFile
 
 class StartupSafetyTest {
 
@@ -29,5 +36,57 @@ class StartupSafetyTest {
             defaultValue = null
         }
         assertTrue(arg.argument.isNullable)
+    }
+
+    @Test
+    fun appStrings_instancesLoadWithZeroConstructorArgsForDexSafety() {
+        assertEquals(IndonesianStrings, stringsFor(AppLanguage.ID))
+        assertEquals(EnglishStrings, stringsFor(AppLanguage.EN))
+        assertEquals("Meetary", IndonesianStrings.appName)
+        assertEquals("Meetary", EnglishStrings.appName)
+        assertTrue(IndonesianStrings::class.java.declaredConstructors.all { it.parameterCount == 0 })
+        assertTrue(EnglishStrings::class.java.declaredConstructors.all { it.parameterCount == 0 })
+    }
+
+    @Test
+    fun allCompiledAppClasses_stayWellUnderDex255ArgumentRegisterLimit() {
+        val codeLocation = File(
+            requireNotNull(IndonesianStrings::class.java.protectionDomain?.codeSource?.location).toURI()
+        )
+        val classNames = if (codeLocation.isFile && codeLocation.extension == "jar") {
+            JarFile(codeLocation).use { jar ->
+                jar.entries().asSequence()
+                    .map { it.name }
+                    .filter { it.endsWith(".class") }
+                    .map { it.removeSuffix(".class").replace('/', '.') }
+                    .toList()
+            }
+        } else {
+            codeLocation.walkTopDown()
+                .filter { it.isFile && it.extension == "class" }
+                .map { it.relativeTo(codeLocation).path.removeSuffix(".class").replace(File.separatorChar, '.') }
+                .toList()
+        }.filter { it.startsWith("com.atol.meetary.") }
+
+        assertTrue("Expected compiled app classes under $codeLocation", classNames.isNotEmpty())
+
+        val violations = mutableListOf<String>()
+        val loader = requireNotNull(IndonesianStrings::class.java.classLoader)
+        for (className in classNames) {
+            val clazz = runCatching { Class.forName(className, false, loader) }.getOrNull() ?: continue
+            clazz.declaredConstructors.forEach { ctor ->
+                val slots = ctor.parameterTypes.sumOf {
+                    if (it == Long::class.javaPrimitiveType || it == Double::class.javaPrimitiveType) 2 else 1
+                } + 1
+                if (slots > 200) violations += "${clazz.name}.<init> uses $slots arg registers"
+            }
+            clazz.declaredMethods.forEach { method ->
+                val slots = method.parameterTypes.sumOf {
+                    if (it == Long::class.javaPrimitiveType || it == Double::class.javaPrimitiveType) 2 else 1
+                } + 1
+                if (slots > 200) violations += "${clazz.name}.${method.name} uses $slots arg registers"
+            }
+        }
+        assertTrue("DEX 255-register limit risk: $violations", violations.isEmpty())
     }
 }

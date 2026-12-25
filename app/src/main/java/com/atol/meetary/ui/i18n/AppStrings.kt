@@ -5,339 +5,341 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.atol.meetary.data.local.AppLanguage
 import com.atol.meetary.data.local.MeetingTemplate
 
+// Interface + object implementations avoid the 255-register DEX constructor limit on ART.
 @Immutable
-data class AppStrings(
-    val appName: String,
-    val homeTitle: String,
-    val homeSubtitle: String,
-    val searchPlaceholder: String,
-    val clearSearch: String,
-    val startRecordingCta: String,
-    val importAudioCta: String,
-    val importingAudioLabel: String,
-    val openTasksLabel: String,
-    val allProjectsChip: String,
-    val resumeRecordingBanner: String,
-    val openActiveSession: String,
-    val apiKeyMissingTitle: String,
-    val apiKeyMissingBody: String,
-    val configureApiKeyCta: String,
-    val emptyMeetingsTitle: String,
-    val emptyMeetingsBody: String,
-    val emptySearchTitle: String,
-    val emptySearchBody: String,
-    val loadingArchive: String,
-    val settingsLabel: String,
-    val toggleThemeLabel: String,
-    val statusRecording: String,
-    val statusFinalizing: String,
-    val statusCompleted: String,
-    val statusAttention: String,
-    val chunksCountLabel: (done: Int, total: Int) -> String,
-    val actionsCountLabel: (done: Int, total: Int) -> String,
+interface AppStrings {
+    val appName: String
+    val homeTitle: String
+    val homeSubtitle: String
+    val searchPlaceholder: String
+    val clearSearch: String
+    val startRecordingCta: String
+    val importAudioCta: String
+    val importingAudioLabel: String
+    val openTasksLabel: String
+    val allProjectsChip: String
+    val resumeRecordingBanner: String
+    val openActiveSession: String
+    val apiKeyMissingTitle: String
+    val apiKeyMissingBody: String
+    val configureApiKeyCta: String
+    val emptyMeetingsTitle: String
+    val emptyMeetingsBody: String
+    val emptySearchTitle: String
+    val emptySearchBody: String
+    val loadingArchive: String
+    val settingsLabel: String
+    val toggleThemeLabel: String
+    val statusRecording: String
+    val statusFinalizing: String
+    val statusCompleted: String
+    val statusAttention: String
+    val chunksCountLabel: (done: Int, total: Int) -> String
+    val actionsCountLabel: (done: Int, total: Int) -> String
 
-    val openTasksTitle: String,
-    val openTasksEmptyTitle: String,
-    val openTasksEmptyBody: String,
-    val addToCalendarCta: String,
-    val setReminderCta: String,
-    val clearReminderCta: String,
-    val reminderDialogTitle: String,
-    val reminderIn1Hour: String,
-    val reminderIn3Hours: String,
-    val reminderTomorrowMorning: String,
-    val reminderScheduledSnackbar: String,
-    val reminderClearedSnackbar: String,
+    val openTasksTitle: String
+    val openTasksEmptyTitle: String
+    val openTasksEmptyBody: String
+    val addToCalendarCta: String
+    val setReminderCta: String
+    val clearReminderCta: String
+    val reminderDialogTitle: String
+    val reminderIn1Hour: String
+    val reminderIn3Hours: String
+    val reminderTomorrowMorning: String
+    val reminderScheduledSnackbar: String
+    val reminderClearedSnackbar: String
 
-    val recordScreenTitle: String,
-    val meetingTitleLabel: String,
-    val meetingTitleHint: String,
-    val projectTagLabel: String,
-    val projectTagHint: String,
-    val templateLabel: String,
-    val templateName: (MeetingTemplate) -> String,
-    val micPermissionTitle: String,
-    val micPermissionBody: String,
-    val grantMicPermissionCta: String,
-    val readyToRecordHint: (chunkMinutes: Int) -> String,
-    val beginCaptureCta: String,
-    val pauseCta: String,
-    val resumeCta: String,
-    val sendChunkNowCta: String,
-    val stopAndSummarizeCta: String,
-    val markMomentCta: String,
-    val bookmarkDialogTitle: String,
-    val bookmarkNoteHint: String,
-    val bookmarksTitle: String,
-    val activeChunkProgress: (index: Int, elapsed: String, target: String) -> String,
-    val liveChunkFeedTitle: String,
-    val liveChunkFeedEmpty: String,
-    val recordingPausedState: String,
-    val recordingActiveState: String,
-    val apiKeyWarningDuringRecord: String,
+    val recordScreenTitle: String
+    val meetingTitleLabel: String
+    val meetingTitleHint: String
+    val projectTagLabel: String
+    val projectTagHint: String
+    val templateLabel: String
+    val templateName: (MeetingTemplate) -> String
+    val micPermissionTitle: String
+    val micPermissionBody: String
+    val grantMicPermissionCta: String
+    val readyToRecordHint: (chunkMinutes: Int) -> String
+    val beginCaptureCta: String
+    val pauseCta: String
+    val resumeCta: String
+    val sendChunkNowCta: String
+    val stopAndSummarizeCta: String
+    val markMomentCta: String
+    val bookmarkDialogTitle: String
+    val bookmarkNoteHint: String
+    val bookmarksTitle: String
+    val activeChunkProgress: (index: Int, elapsed: String, target: String) -> String
+    val liveChunkFeedTitle: String
+    val liveChunkFeedEmpty: String
+    val recordingPausedState: String
+    val recordingActiveState: String
+    val apiKeyWarningDuringRecord: String
 
-    val detailBackLabel: String,
-    val detailLoading: String,
-    val detailNotFoundTitle: String,
-    val detailNotFoundBody: String,
-    val returnHomeCta: String,
-    val moreActionsLabel: String,
-    val tabSummary: String,
-    val tabTranscript: String,
-    val tabAsk: String,
-    val tabSegments: String,
-    val overviewSectionTitle: String,
-    val momParticipantsTitle: String,
-    val momAgendaTitle: String,
-    val momDiscussionTitle: String,
-    val momOutcomeLabel: String,
-    val momOpenIssuesTitle: String,
-    val editParticipantsCta: String,
-    val editParticipantsHelper: String,
-    val editAgendaCta: String,
-    val editAgendaHelper: String,
-    val editOpenIssuesCta: String,
-    val editOpenIssuesHelper: String,
-    val decisionsSectionTitle: String,
-    val actionItemsSectionTitle: String,
-    val chunksSectionTitle: String,
-    val finalizingBannerTitle: String,
-    val finalizingBannerBody: String,
-    val attentionBannerTitle: String,
-    val retryAllCta: String,
-    val regenerateSummaryCta: String,
-    val noDecisionsText: String,
-    val noActionItemsText: String,
-    val copySummaryCta: String,
-    val shareSummaryCta: String,
-    val exportMarkdownCta: String,
-    val exportPdfCta: String,
-    val sharePdfCta: String,
-    val exportedSnackbar: String,
-    val renameMeetingCta: String,
-    val editProjectTagCta: String,
-    val changeTemplateCta: String,
-    val deleteMeetingCta: String,
-    val editOverviewCta: String,
-    val editDecisionsCta: String,
-    val editDecisionsHelper: String,
-    val addActionItemCta: String,
-    val actionDescLabel: String,
-    val actionOwnerLabel: String,
-    val actionDueLabel: String,
-    val deleteItemLabel: String,
-    val copiedSnackbar: String,
-    val deleteDialogTitle: String,
-    val deleteDialogBody: String,
-    val cancelLabel: String,
-    val confirmDeleteLabel: String,
-    val saveLabel: String,
-    val renameDialogTitle: String,
-    val chunkStatusQueued: String,
-    val chunkStatusProcessing: String,
-    val chunkStatusDone: String,
-    val chunkStatusFailed: String,
-    val chunkStatusSkippedSilent: String,
-    val retryChunkCta: String,
-    val processSilentChunkCta: String,
-    val playChunkLabel: String,
-    val pauseChunkLabel: String,
-    val segmentLabel: (index: Int, offset: String) -> String,
-    val tokensUsedLabel: (total: Int) -> String,
+    val detailBackLabel: String
+    val detailLoading: String
+    val detailNotFoundTitle: String
+    val detailNotFoundBody: String
+    val returnHomeCta: String
+    val moreActionsLabel: String
+    val tabSummary: String
+    val tabTranscript: String
+    val tabAsk: String
+    val tabSegments: String
+    val overviewSectionTitle: String
+    val momParticipantsTitle: String
+    val momAgendaTitle: String
+    val momDiscussionTitle: String
+    val momOutcomeLabel: String
+    val momOpenIssuesTitle: String
+    val editParticipantsCta: String
+    val editParticipantsHelper: String
+    val editAgendaCta: String
+    val editAgendaHelper: String
+    val editOpenIssuesCta: String
+    val editOpenIssuesHelper: String
+    val decisionsSectionTitle: String
+    val actionItemsSectionTitle: String
+    val chunksSectionTitle: String
+    val finalizingBannerTitle: String
+    val finalizingBannerBody: String
+    val attentionBannerTitle: String
+    val retryAllCta: String
+    val regenerateSummaryCta: String
+    val noDecisionsText: String
+    val noActionItemsText: String
+    val copySummaryCta: String
+    val shareSummaryCta: String
+    val exportMarkdownCta: String
+    val exportPdfCta: String
+    val sharePdfCta: String
+    val exportedSnackbar: String
+    val renameMeetingCta: String
+    val editProjectTagCta: String
+    val changeTemplateCta: String
+    val deleteMeetingCta: String
+    val editOverviewCta: String
+    val editDecisionsCta: String
+    val editDecisionsHelper: String
+    val addActionItemCta: String
+    val actionDescLabel: String
+    val actionOwnerLabel: String
+    val actionDueLabel: String
+    val deleteItemLabel: String
+    val copiedSnackbar: String
+    val deleteDialogTitle: String
+    val deleteDialogBody: String
+    val cancelLabel: String
+    val confirmDeleteLabel: String
+    val saveLabel: String
+    val renameDialogTitle: String
+    val chunkStatusQueued: String
+    val chunkStatusProcessing: String
+    val chunkStatusDone: String
+    val chunkStatusFailed: String
+    val chunkStatusSkippedSilent: String
+    val retryChunkCta: String
+    val processSilentChunkCta: String
+    val playChunkLabel: String
+    val pauseChunkLabel: String
+    val segmentLabel: (index: Int, offset: String) -> String
+    val tokensUsedLabel: (total: Int) -> String
 
-    val transcriptSearchPlaceholder: String,
-    val transcriptEmptyTitle: String,
-    val transcriptEmptyBody: String,
-    val askPlaceholder: String,
-    val askSendCta: String,
-    val askEmptyTitle: String,
-    val askEmptyBody: String,
-    val askThinkingLabel: String,
+    val transcriptSearchPlaceholder: String
+    val transcriptEmptyTitle: String
+    val transcriptEmptyBody: String
+    val askPlaceholder: String
+    val askSendCta: String
+    val askEmptyTitle: String
+    val askEmptyBody: String
+    val askThinkingLabel: String
 
-    val settingsTitle: String,
-    val apiSectionTitle: String,
-    val apiSectionHelper: String,
-    val apiKeyFieldLabel: String,
-    val apiKeyFieldHint: String,
-    val apiKeySavedStatus: (masked: String) -> String,
-    val apiKeyNotSetStatus: String,
-    val saveApiKeyCta: String,
-    val clearApiKeyCta: String,
-    val testConnectionCta: String,
-    val testingConnectionLabel: String,
-    val connectionSuccessLabel: (model: String) -> String,
-    val connectionFailedLabel: (reason: String) -> String,
-    val apiKeySavedSnackbar: String,
-    val apiKeyClearedSnackbar: String,
-    val showKeyLabel: String,
-    val hideKeyLabel: String,
+    val settingsTitle: String
+    val apiSectionTitle: String
+    val apiSectionHelper: String
+    val apiKeyFieldLabel: String
+    val apiKeyFieldHint: String
+    val apiKeySavedStatus: (masked: String) -> String
+    val apiKeyNotSetStatus: String
+    val saveApiKeyCta: String
+    val clearApiKeyCta: String
+    val testConnectionCta: String
+    val testingConnectionLabel: String
+    val connectionSuccessLabel: (model: String) -> String
+    val connectionFailedLabel: (reason: String) -> String
+    val apiKeySavedSnackbar: String
+    val apiKeyClearedSnackbar: String
+    val showKeyLabel: String
+    val hideKeyLabel: String
 
-    val modelSectionTitle: String,
-    val modelDropdownLabel: String,
-    val syncModelsCta: String,
-    val syncingModelsLabel: String,
-    val modelsSyncedStatus: (count: Int) -> String,
-    val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String,
-    val rateLimitDisclaimer: String,
-    val customModelLabel: String,
-    val applyModelCta: String,
-    val defaultTemplateSectionTitle: String,
-    val chunkSectionTitle: String,
-    val chunkSectionHelper: String,
-    val minutesUnit: (min: Int) -> String,
-    val skipSilentTitle: String,
-    val skipSilentSubtitle: String,
-    val glossarySectionTitle: String,
-    val glossaryHelper: String,
-    val glossaryHint: String,
-    val saveGlossaryCta: String,
-    val glossarySavedSnackbar: String,
-    val tokenUsageSectionTitle: String,
-    val tokenUsageMonthLabel: String,
-    val tokenUsageAllTimeLabel: String,
-    val tokenUsageSummary: (total: Long, prompt: Long, output: Long, calls: Int) -> String,
-    val tokenUsageEmpty: String,
-    val languageSectionTitle: String,
-    val uiLanguageLabel: String,
-    val summaryLanguageLabel: String,
-    val summaryLangFollowUi: String,
-    val summaryLangIndonesian: String,
-    val summaryLangEnglish: String,
-    val summaryLangAuto: String,
-    val appearanceSectionTitle: String,
-    val themeSystem: String,
-    val themeLight: String,
-    val themeDark: String,
-    val storageSectionTitle: String,
-    val keepAudioTitle: String,
-    val keepAudioSubtitle: String,
-    val privacyBackupSectionTitle: String,
-    val biometricLockTitle: String,
-    val biometricLockSubtitle: String,
-    val biometricUnavailableNote: String,
-    val biometricPromptTitle: String,
-    val biometricPromptSubtitle: String,
-    val unlockAppCta: String,
-    val backupExportCta: String,
-    val backupRestoreCta: String,
-    val backupPassphraseExportTitle: String,
-    val backupPassphraseRestoreTitle: String,
-    val backupPassphraseLabel: String,
-    val backupPassphraseHint: String,
-    val backupPassphraseTooShort: String,
-    val backupExportSuccess: (count: Int) -> String,
-    val backupRestoreSuccess: (count: Int) -> String,
+    val modelSectionTitle: String
+    val modelDropdownLabel: String
+    val syncModelsCta: String
+    val syncingModelsLabel: String
+    val modelsSyncedStatus: (count: Int) -> String
+    val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String
+    val rateLimitDisclaimer: String
+    val customModelLabel: String
+    val applyModelCta: String
+    val defaultTemplateSectionTitle: String
+    val chunkSectionTitle: String
+    val chunkSectionHelper: String
+    val minutesUnit: (min: Int) -> String
+    val skipSilentTitle: String
+    val skipSilentSubtitle: String
+    val glossarySectionTitle: String
+    val glossaryHelper: String
+    val glossaryHint: String
+    val saveGlossaryCta: String
+    val glossarySavedSnackbar: String
+    val tokenUsageSectionTitle: String
+    val tokenUsageMonthLabel: String
+    val tokenUsageAllTimeLabel: String
+    val tokenUsageSummary: (total: Long, prompt: Long, output: Long, calls: Int) -> String
+    val tokenUsageEmpty: String
+    val languageSectionTitle: String
+    val uiLanguageLabel: String
+    val summaryLanguageLabel: String
+    val summaryLangFollowUi: String
+    val summaryLangIndonesian: String
+    val summaryLangEnglish: String
+    val summaryLangAuto: String
+    val appearanceSectionTitle: String
+    val themeSystem: String
+    val themeLight: String
+    val themeDark: String
+    val storageSectionTitle: String
+    val keepAudioTitle: String
+    val keepAudioSubtitle: String
+    val privacyBackupSectionTitle: String
+    val biometricLockTitle: String
+    val biometricLockSubtitle: String
+    val biometricUnavailableNote: String
+    val biometricPromptTitle: String
+    val biometricPromptSubtitle: String
+    val unlockAppCta: String
+    val backupExportCta: String
+    val backupRestoreCta: String
+    val backupPassphraseExportTitle: String
+    val backupPassphraseRestoreTitle: String
+    val backupPassphraseLabel: String
+    val backupPassphraseHint: String
+    val backupPassphraseTooShort: String
+    val backupExportSuccess: (count: Int) -> String
+    val backupRestoreSuccess: (count: Int) -> String
 
-    val navMeetings: String,
-    val navDocuments: String,
-    val navProjects: String,
-    val uploadDocumentCta: String,
-    val pasteTextShortCta: String,
-    val importShortCta: String,
-    val analyzingDocumentLabel: String,
-    val emptyDocumentsTitle: String,
-    val emptyDocumentsBody: String,
-    val documentNotFoundTitle: String,
-    val documentNotFoundBody: String,
-    val documentAnalysisFailedTitle: String,
-    val docStatusAnalyzing: String,
-    val mindMapBranchesCount: (count: Int) -> String,
-    val tabMindMap: String,
-    val tabWorkflowSop: String,
-    val tabBrainstorm: String,
-    val mindMapCanvasMode: String,
-    val mindMapOutlineMode: String,
-    val mindMapCanvasHint: String,
-    val mindMapZoomIn: String,
-    val mindMapZoomOut: String,
-    val mindMapResetView: String,
-    val addNodeShortCta: String,
-    val addBrainstormNodeTitle: String,
-    val mindMapNodeLabel: String,
-    val mindMapNodeNote: String,
-    val workflowStepsTitle: String,
-    val brainstormPromptsTitle: String,
-    val addToMindMapCta: String,
-    val addedToMindMapSnackbar: String,
-    val pasteDocumentDialogTitle: String,
-    val documentTitleLabel: String,
-    val documentTitleHint: String,
-    val documentBodyLabel: String,
-    val documentBodyHint: String,
-    val analyzeDocumentCta: String,
-    val deleteDocumentCta: String,
-    val deleteDocumentDialogTitle: String,
-    val deleteDocumentDialogBody: String,
-    val assignProjectCta: String,
-    val standaloneOption: String,
-    val createProjectCta: String,
-    val createProjectTitle: String,
-    val editProjectTitle: String,
-    val projectNameLabel: String,
-    val projectDescLabel: String,
-    val emptyProjectsTitle: String,
-    val emptyProjectsBody: String,
-    val projectNotFoundTitle: String,
-    val projectNotFoundBody: String,
-    val deleteProjectDialogTitle: String,
-    val deleteProjectDialogBody: String,
-    val recordInProjectCta: String,
-    val projectMeetingsEmptyTitle: String,
-    val projectMeetingsEmptyBody: String,
-    val projectMeetingsCount: (count: Int) -> String,
+    val navMeetings: String
+    val navDocuments: String
+    val navProjects: String
+    val uploadDocumentCta: String
+    val pasteTextShortCta: String
+    val importShortCta: String
+    val analyzingDocumentLabel: String
+    val emptyDocumentsTitle: String
+    val emptyDocumentsBody: String
+    val documentNotFoundTitle: String
+    val documentNotFoundBody: String
+    val documentAnalysisFailedTitle: String
+    val docStatusAnalyzing: String
+    val mindMapBranchesCount: (count: Int) -> String
+    val tabMindMap: String
+    val tabWorkflowSop: String
+    val tabBrainstorm: String
+    val mindMapCanvasMode: String
+    val mindMapOutlineMode: String
+    val mindMapCanvasHint: String
+    val mindMapZoomIn: String
+    val mindMapZoomOut: String
+    val mindMapResetView: String
+    val addNodeShortCta: String
+    val addBrainstormNodeTitle: String
+    val mindMapNodeLabel: String
+    val mindMapNodeNote: String
+    val workflowStepsTitle: String
+    val brainstormPromptsTitle: String
+    val addToMindMapCta: String
+    val addedToMindMapSnackbar: String
+    val pasteDocumentDialogTitle: String
+    val documentTitleLabel: String
+    val documentTitleHint: String
+    val documentBodyLabel: String
+    val documentBodyHint: String
+    val analyzeDocumentCta: String
+    val deleteDocumentCta: String
+    val deleteDocumentDialogTitle: String
+    val deleteDocumentDialogBody: String
+    val assignProjectCta: String
+    val standaloneOption: String
+    val createProjectCta: String
+    val createProjectTitle: String
+    val editProjectTitle: String
+    val projectNameLabel: String
+    val projectDescLabel: String
+    val emptyProjectsTitle: String
+    val emptyProjectsBody: String
+    val projectNotFoundTitle: String
+    val projectNotFoundBody: String
+    val deleteProjectDialogTitle: String
+    val deleteProjectDialogBody: String
+    val recordInProjectCta: String
+    val projectMeetingsEmptyTitle: String
+    val projectMeetingsEmptyBody: String
+    val projectMeetingsCount: (count: Int) -> String
     val projectDocumentsCount: (count: Int) -> String
-)
+}
 
-val IndonesianStrings = AppStrings(
-    appName = "Meetary",
-    homeTitle = "Meetary",
-    homeSubtitle = "Ringkasan rapat terstruktur per segmen audio",
-    searchPlaceholder = "Cari judul, ikhtisar, keputusan, atau tag",
-    clearSearch = "Hapus pencarian",
-    startRecordingCta = "Mulai Rekam Rapat",
-    importAudioCta = "Impor file audio",
-    importingAudioLabel = "Memecah dan mengimpor audio...",
-    openTasksLabel = "Tugas terbuka",
-    allProjectsChip = "Semua",
-    resumeRecordingBanner = "Perekaman sedang berlangsung",
-    openActiveSession = "Buka Sesi",
-    apiKeyMissingTitle = "Kunci API Google AI Studio belum diisi",
-    apiKeyMissingBody = "Masukkan API key di Pengaturan agar segmen audio rapat dapat dikirim ke Gemini dan diringkas.",
-    configureApiKeyCta = "Atur Kunci API",
-    emptyMeetingsTitle = "Belum ada catatan rapat",
-    emptyMeetingsBody = "Rekam rapat dari mikrofon atau impor file audio. Audio akan dipotong otomatis tiap beberapa menit, dikirim di latar belakang, lalu digabung menjadi ikhtisar, keputusan, dan daftar tugas.",
-    emptySearchTitle = "Tidak ada rapat yang cocok",
-    emptySearchBody = "Coba kata kunci lain atau ubah filter proyek.",
-    loadingArchive = "Memuat arsip rapat...",
-    settingsLabel = "Pengaturan",
-    toggleThemeLabel = "Ganti tema terang atau gelap",
-    statusRecording = "Merekam",
-    statusFinalizing = "Menyusun ringkasan",
-    statusCompleted = "Selesai",
-    statusAttention = "Perlu perhatian",
-    chunksCountLabel = { done, total -> "$done/$total segmen" },
-    actionsCountLabel = { done, total -> "$done/$total tugas" },
+@Immutable
+object IndonesianStrings : AppStrings {
+    override val appName = "Meetary"
+    override val homeTitle = "Meetary"
+    override val homeSubtitle = "Ringkasan rapat terstruktur per segmen audio"
+    override val searchPlaceholder = "Cari judul, ikhtisar, keputusan, atau tag"
+    override val clearSearch = "Hapus pencarian"
+    override val startRecordingCta = "Mulai Rekam Rapat"
+    override val importAudioCta = "Impor file audio"
+    override val importingAudioLabel = "Memecah dan mengimpor audio..."
+    override val openTasksLabel = "Tugas terbuka"
+    override val allProjectsChip = "Semua"
+    override val resumeRecordingBanner = "Perekaman sedang berlangsung"
+    override val openActiveSession = "Buka Sesi"
+    override val apiKeyMissingTitle = "Kunci API Google AI Studio belum diisi"
+    override val apiKeyMissingBody = "Masukkan API key di Pengaturan agar segmen audio rapat dapat dikirim ke Gemini dan diringkas."
+    override val configureApiKeyCta = "Atur Kunci API"
+    override val emptyMeetingsTitle = "Belum ada catatan rapat"
+    override val emptyMeetingsBody = "Rekam rapat dari mikrofon atau impor file audio. Audio akan dipotong otomatis tiap beberapa menit, dikirim di latar belakang, lalu digabung menjadi ikhtisar, keputusan, dan daftar tugas."
+    override val emptySearchTitle = "Tidak ada rapat yang cocok"
+    override val emptySearchBody = "Coba kata kunci lain atau ubah filter proyek."
+    override val loadingArchive = "Memuat arsip rapat..."
+    override val settingsLabel = "Pengaturan"
+    override val toggleThemeLabel = "Ganti tema terang atau gelap"
+    override val statusRecording = "Merekam"
+    override val statusFinalizing = "Menyusun ringkasan"
+    override val statusCompleted = "Selesai"
+    override val statusAttention = "Perlu perhatian"
+    override val chunksCountLabel: (done: Int, total: Int) -> String = { done, total -> "$done/$total segmen" }
+    override val actionsCountLabel: (done: Int, total: Int) -> String = { done, total -> "$done/$total tugas" }
 
-    openTasksTitle = "Tugas Belum Selesai",
-    openTasksEmptyTitle = "Semua tugas sudah beres",
-    openTasksEmptyBody = "Action items yang belum dicentang dari seluruh rapat akan dikumpulkan di sini.",
-    addToCalendarCta = "Kalender",
-    setReminderCta = "Pengingat",
-    clearReminderCta = "Hapus Pengingat",
-    reminderDialogTitle = "Atur pengingat tugas",
-    reminderIn1Hour = "1 jam lagi",
-    reminderIn3Hours = "3 jam lagi",
-    reminderTomorrowMorning = "Besok pukul 09:00",
-    reminderScheduledSnackbar = "Pengingat tugas dijadwalkan.",
-    reminderClearedSnackbar = "Pengingat tugas dibatalkan.",
+    override val openTasksTitle = "Tugas Belum Selesai"
+    override val openTasksEmptyTitle = "Semua tugas sudah beres"
+    override val openTasksEmptyBody = "Action items yang belum dicentang dari seluruh rapat akan dikumpulkan di sini."
+    override val addToCalendarCta = "Kalender"
+    override val setReminderCta = "Pengingat"
+    override val clearReminderCta = "Hapus Pengingat"
+    override val reminderDialogTitle = "Atur pengingat tugas"
+    override val reminderIn1Hour = "1 jam lagi"
+    override val reminderIn3Hours = "3 jam lagi"
+    override val reminderTomorrowMorning = "Besok pukul 09:00"
+    override val reminderScheduledSnackbar = "Pengingat tugas dijadwalkan."
+    override val reminderClearedSnackbar = "Pengingat tugas dibatalkan."
 
-    recordScreenTitle = "Sesi Rekaman",
-    meetingTitleLabel = "Judul rapat (opsional)",
-    meetingTitleHint = "Contoh: Sinkronisasi Produk Q3",
-    projectTagLabel = "Tag / proyek (opsional)",
-    projectTagHint = "Contoh: Mobile App, Klien A",
-    templateLabel = "Template ringkasan",
-    templateName = { t ->
+    override val recordScreenTitle = "Sesi Rekaman"
+    override val meetingTitleLabel = "Judul rapat (opsional)"
+    override val meetingTitleHint = "Contoh: Sinkronisasi Produk Q3"
+    override val projectTagLabel = "Tag / proyek (opsional)"
+    override val projectTagHint = "Contoh: Mobile App, Klien A"
+    override val templateLabel = "Template ringkasan"
+    override val templateName: (MeetingTemplate) -> String = { t ->
         when (t) {
             MeetingTemplate.GENERAL -> "Rapat Umum"
             MeetingTemplate.STANDUP -> "Daily Standup"
@@ -345,293 +347,294 @@ val IndonesianStrings = AppStrings(
             MeetingTemplate.CLIENT -> "Rapat Klien"
             MeetingTemplate.LECTURE -> "Kuliah / Seminar"
         }
-    },
-    micPermissionTitle = "Izin mikrofon diperlukan",
-    micPermissionBody = "Meetary membutuhkan akses mikrofon untuk merekam rapat dan membagi audio menjadi segmen ringkas.",
-    grantMicPermissionCta = "Izinkan Mikrofon",
-    readyToRecordHint = { min -> "Audio dipotong otomatis setiap $min menit dan dikirim ke Gemini di latar belakang." },
-    beginCaptureCta = "Mulai Merekam",
-    pauseCta = "Jeda",
-    resumeCta = "Lanjutkan",
-    sendChunkNowCta = "Kirim Segmen",
-    stopAndSummarizeCta = "Hentikan & Ringkas",
-    markMomentCta = "Tandai Momen",
-    bookmarkDialogTitle = "Tandai momen penting",
-    bookmarkNoteHint = "Catatan singkat (opsional, misal: Keputusan harga)",
-    bookmarksTitle = "Momen Ditandai",
-    activeChunkProgress = { idx, elapsed, target -> "Segmen #$idx  $elapsed / $target" },
-    liveChunkFeedTitle = "Antrean Segmen Audio",
-    liveChunkFeedEmpty = "Segmen pertama sedang direkam dan akan muncul di sini saat dikirim ke Gemini.",
-    recordingPausedState = "Dijeda",
-    recordingActiveState = "Merekam aktif",
-    apiKeyWarningDuringRecord = "Kunci API belum diisi. Audio tetap direkam lokal dan bisa dikirim ulang setelah API key disimpan.",
+    }
+    override val micPermissionTitle = "Izin mikrofon diperlukan"
+    override val micPermissionBody = "Meetary membutuhkan akses mikrofon untuk merekam rapat dan membagi audio menjadi segmen ringkas."
+    override val grantMicPermissionCta = "Izinkan Mikrofon"
+    override val readyToRecordHint: (chunkMinutes: Int) -> String = { min -> "Audio dipotong otomatis setiap $min menit dan dikirim ke Gemini di latar belakang." }
+    override val beginCaptureCta = "Mulai Merekam"
+    override val pauseCta = "Jeda"
+    override val resumeCta = "Lanjutkan"
+    override val sendChunkNowCta = "Kirim Segmen"
+    override val stopAndSummarizeCta = "Hentikan & Ringkas"
+    override val markMomentCta = "Tandai Momen"
+    override val bookmarkDialogTitle = "Tandai momen penting"
+    override val bookmarkNoteHint = "Catatan singkat (opsional, misal: Keputusan harga)"
+    override val bookmarksTitle = "Momen Ditandai"
+    override val activeChunkProgress: (index: Int, elapsed: String, target: String) -> String = { idx, elapsed, target -> "Segmen #$idx  $elapsed / $target" }
+    override val liveChunkFeedTitle = "Antrean Segmen Audio"
+    override val liveChunkFeedEmpty = "Segmen pertama sedang direkam dan akan muncul di sini saat dikirim ke Gemini."
+    override val recordingPausedState = "Dijeda"
+    override val recordingActiveState = "Merekam aktif"
+    override val apiKeyWarningDuringRecord = "Kunci API belum diisi. Audio tetap direkam lokal dan bisa dikirim ulang setelah API key disimpan."
 
-    detailBackLabel = "Kembali",
-    detailLoading = "Membuka catatan rapat...",
-    detailNotFoundTitle = "Catatan rapat tidak ditemukan",
-    detailNotFoundBody = "Rapat ini mungkin sudah dihapus dari perangkat.",
-    returnHomeCta = "Kembali ke Daftar",
-    moreActionsLabel = "Menu lainnya",
-    tabSummary = "Ringkasan",
-    tabTranscript = "Transkrip",
-    tabAsk = "Tanya Rapat",
-    tabSegments = "Segmen",
-    overviewSectionTitle = "Ikhtisar",
-    momParticipantsTitle = "Peserta",
-    momAgendaTitle = "Agenda",
-    momDiscussionTitle = "Pembahasan per Topik",
-    momOutcomeLabel = "Kesimpulan:",
-    momOpenIssuesTitle = "Isu Terbuka / Parking Lot",
-    editParticipantsCta = "Ubah Peserta MoM",
-    editParticipantsHelper = "Pisahkan nama peserta per baris atau koma.",
-    editAgendaCta = "Ubah Agenda MoM",
-    editAgendaHelper = "Tulis satu agenda per baris.",
-    editOpenIssuesCta = "Ubah Isu Terbuka",
-    editOpenIssuesHelper = "Tulis satu isu atau catatan tunda per baris.",
-    decisionsSectionTitle = "Keputusan Utama",
-    actionItemsSectionTitle = "Action Items",
-    chunksSectionTitle = "Segmen Audio",
-    finalizingBannerTitle = "Menyusun ringkasan akhir",
-    finalizingBannerBody = "Segmen audio yang tersisa sedang diproses dan digabung menjadi ringkasan terstruktur.",
-    attentionBannerTitle = "Sebagian segmen gagal diproses",
-    retryAllCta = "Coba Ulang Semua",
-    regenerateSummaryCta = "Susun Ulang Ringkasan",
-    noDecisionsText = "Tidak ada keputusan eksplisit yang tercatat pada rapat ini.",
-    noActionItemsText = "Tidak ada daftar tugas yang tercatat pada rapat ini.",
-    copySummaryCta = "Salin",
-    shareSummaryCta = "Bagikan",
-    exportMarkdownCta = "Ekspor Markdown (.md)",
-    exportPdfCta = "Simpan PDF Editorial",
-    sharePdfCta = "Bagikan / Buka PDF",
-    exportedSnackbar = "File berhasil diekspor.",
-    renameMeetingCta = "Ubah Judul",
-    editProjectTagCta = "Ubah Tag Proyek",
-    changeTemplateCta = "Ubah Template & Susun Ulang",
-    deleteMeetingCta = "Hapus Rapat",
-    editOverviewCta = "Ubah",
-    editDecisionsCta = "Ubah",
-    editDecisionsHelper = "Tulis satu keputusan per baris.",
-    addActionItemCta = "Tambah Tugas",
-    actionDescLabel = "Deskripsi tugas",
-    actionOwnerLabel = "PIC (opsional)",
-    actionDueLabel = "Tenggat (opsional)",
-    deleteItemLabel = "Hapus tugas",
-    copiedSnackbar = "Ringkasan disalin ke clipboard.",
-    deleteDialogTitle = "Hapus catatan rapat?",
-    deleteDialogBody = "Ringkasan, daftar tugas, riwayat tanya jawab, dan sisa file segmen audio untuk rapat ini akan dihapus permanen.",
-    cancelLabel = "Batal",
-    confirmDeleteLabel = "Hapus",
-    saveLabel = "Simpan",
-    renameDialogTitle = "Ubah judul rapat",
-    chunkStatusQueued = "Antre",
-    chunkStatusProcessing = "Diproses",
-    chunkStatusDone = "Selesai",
-    chunkStatusFailed = "Gagal",
-    chunkStatusSkippedSilent = "Hening (dilewati)",
-    retryChunkCta = "Coba Ulang",
-    processSilentChunkCta = "Tetap Proses",
-    playChunkLabel = "Putar audio segmen",
-    pauseChunkLabel = "Jeda audio segmen",
-    segmentLabel = { idx, offset -> "Segmen #$idx ($offset)" },
-    tokensUsedLabel = { total -> "$total token" },
+    override val detailBackLabel = "Kembali"
+    override val detailLoading = "Membuka catatan rapat..."
+    override val detailNotFoundTitle = "Catatan rapat tidak ditemukan"
+    override val detailNotFoundBody = "Rapat ini mungkin sudah dihapus dari perangkat."
+    override val returnHomeCta = "Kembali ke Daftar"
+    override val moreActionsLabel = "Menu lainnya"
+    override val tabSummary = "Ringkasan"
+    override val tabTranscript = "Transkrip"
+    override val tabAsk = "Tanya Rapat"
+    override val tabSegments = "Segmen"
+    override val overviewSectionTitle = "Ikhtisar"
+    override val momParticipantsTitle = "Peserta"
+    override val momAgendaTitle = "Agenda"
+    override val momDiscussionTitle = "Pembahasan per Topik"
+    override val momOutcomeLabel = "Kesimpulan:"
+    override val momOpenIssuesTitle = "Isu Terbuka / Parking Lot"
+    override val editParticipantsCta = "Ubah Peserta MoM"
+    override val editParticipantsHelper = "Pisahkan nama peserta per baris atau koma."
+    override val editAgendaCta = "Ubah Agenda MoM"
+    override val editAgendaHelper = "Tulis satu agenda per baris."
+    override val editOpenIssuesCta = "Ubah Isu Terbuka"
+    override val editOpenIssuesHelper = "Tulis satu isu atau catatan tunda per baris."
+    override val decisionsSectionTitle = "Keputusan Utama"
+    override val actionItemsSectionTitle = "Action Items"
+    override val chunksSectionTitle = "Segmen Audio"
+    override val finalizingBannerTitle = "Menyusun ringkasan akhir"
+    override val finalizingBannerBody = "Segmen audio yang tersisa sedang diproses dan digabung menjadi ringkasan terstruktur."
+    override val attentionBannerTitle = "Sebagian segmen gagal diproses"
+    override val retryAllCta = "Coba Ulang Semua"
+    override val regenerateSummaryCta = "Susun Ulang Ringkasan"
+    override val noDecisionsText = "Tidak ada keputusan eksplisit yang tercatat pada rapat ini."
+    override val noActionItemsText = "Tidak ada daftar tugas yang tercatat pada rapat ini."
+    override val copySummaryCta = "Salin"
+    override val shareSummaryCta = "Bagikan"
+    override val exportMarkdownCta = "Ekspor Markdown (.md)"
+    override val exportPdfCta = "Simpan PDF Editorial"
+    override val sharePdfCta = "Bagikan / Buka PDF"
+    override val exportedSnackbar = "File berhasil diekspor."
+    override val renameMeetingCta = "Ubah Judul"
+    override val editProjectTagCta = "Ubah Tag Proyek"
+    override val changeTemplateCta = "Ubah Template & Susun Ulang"
+    override val deleteMeetingCta = "Hapus Rapat"
+    override val editOverviewCta = "Ubah"
+    override val editDecisionsCta = "Ubah"
+    override val editDecisionsHelper = "Tulis satu keputusan per baris."
+    override val addActionItemCta = "Tambah Tugas"
+    override val actionDescLabel = "Deskripsi tugas"
+    override val actionOwnerLabel = "PIC (opsional)"
+    override val actionDueLabel = "Tenggat (opsional)"
+    override val deleteItemLabel = "Hapus tugas"
+    override val copiedSnackbar = "Ringkasan disalin ke clipboard."
+    override val deleteDialogTitle = "Hapus catatan rapat?"
+    override val deleteDialogBody = "Ringkasan, daftar tugas, riwayat tanya jawab, dan sisa file segmen audio untuk rapat ini akan dihapus permanen."
+    override val cancelLabel = "Batal"
+    override val confirmDeleteLabel = "Hapus"
+    override val saveLabel = "Simpan"
+    override val renameDialogTitle = "Ubah judul rapat"
+    override val chunkStatusQueued = "Antre"
+    override val chunkStatusProcessing = "Diproses"
+    override val chunkStatusDone = "Selesai"
+    override val chunkStatusFailed = "Gagal"
+    override val chunkStatusSkippedSilent = "Hening (dilewati)"
+    override val retryChunkCta = "Coba Ulang"
+    override val processSilentChunkCta = "Tetap Proses"
+    override val playChunkLabel = "Putar audio segmen"
+    override val pauseChunkLabel = "Jeda audio segmen"
+    override val segmentLabel: (index: Int, offset: String) -> String = { idx, offset -> "Segmen #$idx ($offset)" }
+    override val tokensUsedLabel: (total: Int) -> String = { total -> "$total token" }
 
-    transcriptSearchPlaceholder = "Cari kata di dalam transkrip",
-    transcriptEmptyTitle = "Belum ada transkrip",
-    transcriptEmptyBody = "Transkrip per segmen akan muncul setelah segmen audio selesai diproses Gemini.",
-    askPlaceholder = "Tanyakan sesuatu tentang rapat ini...",
-    askSendCta = "Tanya",
-    askEmptyTitle = "Tanya isi rapat ini",
-    askEmptyBody = "Ajukan pertanyaan spesifik mengenai keputusan, alasan, atau detail yang dibahas di segmen rekaman.",
-    askThinkingLabel = "Mencari jawaban dari catatan rapat...",
+    override val transcriptSearchPlaceholder = "Cari kata di dalam transkrip"
+    override val transcriptEmptyTitle = "Belum ada transkrip"
+    override val transcriptEmptyBody = "Transkrip per segmen akan muncul setelah segmen audio selesai diproses Gemini."
+    override val askPlaceholder = "Tanyakan sesuatu tentang rapat ini..."
+    override val askSendCta = "Tanya"
+    override val askEmptyTitle = "Tanya isi rapat ini"
+    override val askEmptyBody = "Ajukan pertanyaan spesifik mengenai keputusan, alasan, atau detail yang dibahas di segmen rekaman."
+    override val askThinkingLabel = "Mencari jawaban dari catatan rapat..."
 
-    settingsTitle = "Pengaturan",
-    apiSectionTitle = "Google AI Studio API Key",
-    apiSectionHelper = "Kunci disimpan terenkripsi lokal memakai Android Keystore dan dikirim langsung dari perangkat ke endpoint Gemini.",
-    apiKeyFieldLabel = "API Key",
-    apiKeyFieldHint = "Tempel kunci AIza...",
-    apiKeySavedStatus = { masked -> "Tersimpan terenkripsi: $masked" },
-    apiKeyNotSetStatus = "Belum ada kunci API tersimpan",
-    saveApiKeyCta = "Simpan Kunci",
-    clearApiKeyCta = "Hapus Kunci",
-    testConnectionCta = "Uji Koneksi",
-    testingConnectionLabel = "Menguji koneksi...",
-    connectionSuccessLabel = { model -> "Terhubung ke $model" },
-    connectionFailedLabel = { reason -> "Koneksi gagal: $reason" },
-    apiKeySavedSnackbar = "Kunci API disimpan terenkripsi.",
-    apiKeyClearedSnackbar = "Kunci API dihapus dari perangkat.",
-    showKeyLabel = "Tampilkan kunci API",
-    hideKeyLabel = "Sembunyikan kunci API",
+    override val settingsTitle = "Pengaturan"
+    override val apiSectionTitle = "Google AI Studio API Key"
+    override val apiSectionHelper = "Kunci disimpan terenkripsi lokal memakai Android Keystore dan dikirim langsung dari perangkat ke endpoint Gemini."
+    override val apiKeyFieldLabel = "API Key"
+    override val apiKeyFieldHint = "Tempel kunci AIza..."
+    override val apiKeySavedStatus: (masked: String) -> String = { masked -> "Tersimpan terenkripsi: $masked" }
+    override val apiKeyNotSetStatus = "Belum ada kunci API tersimpan"
+    override val saveApiKeyCta = "Simpan Kunci"
+    override val clearApiKeyCta = "Hapus Kunci"
+    override val testConnectionCta = "Uji Koneksi"
+    override val testingConnectionLabel = "Menguji koneksi..."
+    override val connectionSuccessLabel: (model: String) -> String = { model -> "Terhubung ke $model" }
+    override val connectionFailedLabel: (reason: String) -> String = { reason -> "Koneksi gagal: $reason" }
+    override val apiKeySavedSnackbar = "Kunci API disimpan terenkripsi."
+    override val apiKeyClearedSnackbar = "Kunci API dihapus dari perangkat."
+    override val showKeyLabel = "Tampilkan kunci API"
+    override val hideKeyLabel = "Sembunyikan kunci API"
 
-    modelSectionTitle = "Model Gemini & Rate Limit",
-    modelDropdownLabel = "Pilih model aktif",
-    syncModelsCta = "Muat Model dari AI Studio",
-    syncingModelsLabel = "Memuat daftar model...",
-    modelsSyncedStatus = { count -> "$count model aktif dimuat dari akun AI Studio." },
-    rateLimitUsageLabel = { today, rpd, minute, rpm ->
+    override val modelSectionTitle = "Model Gemini & Rate Limit"
+    override val modelDropdownLabel = "Pilih model aktif"
+    override val syncModelsCta = "Muat Model dari AI Studio"
+    override val syncingModelsLabel = "Memuat daftar model..."
+    override val modelsSyncedStatus: (count: Int) -> String = { count -> "$count model aktif dimuat dari akun AI Studio." }
+    override val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String = { today, rpd, minute, rpm ->
         val rpdText = if (rpd != null) "$today/$rpd RPD" else "$today req hari ini"
         val rpmText = if (rpm != null) "$minute/$rpm RPM" else "$minute req/mnt"
         "Pemakaian lokal: $rpdText  |  $rpmText"
-    },
-    rateLimitDisclaimer = "Acuan batas Free Tier per proyek. Kuota pasti mengikuti dashboard Google AI Studio.",
-    customModelLabel = "Atau masukkan ID model kustom",
-    applyModelCta = "Pakai Model",
-    defaultTemplateSectionTitle = "Template Ringkasan Bawaan",
-    chunkSectionTitle = "Durasi Segmen Audio",
-    chunkSectionHelper = "Durasi lebih pendek membuat pengiriman lebih cepat dan aman saat sinyal kurang stabil.",
-    minutesUnit = { min -> "$min menit" },
-    skipSilentTitle = "Lewati segmen hening otomatis",
-    skipSilentSubtitle = "Hemat kuota token dengan tidak mengirim segmen yang tidak memiliki suara percakapan.",
-    glossarySectionTitle = "Kamus Istilah & Nama Peserta",
-    glossaryHelper = "Masukkan nama tim, proyek, atau singkatan (pisahkan koma atau baris baru) agar ejaan di transkrip lebih tepat.",
-    glossaryHint = "Contoh: Meetary, ATOL, Budi Santoso, API v2",
-    saveGlossaryCta = "Simpan Kamus",
-    glossarySavedSnackbar = "Kamus istilah disimpan.",
-    tokenUsageSectionTitle = "Pemakaian Token Gemini",
-    tokenUsageMonthLabel = "Bulan ini",
-    tokenUsageAllTimeLabel = "Total tersimpan",
-    tokenUsageSummary = { total, prompt, output, calls -> "$total token ($prompt input, $output output, $calls permintaan)" },
-    tokenUsageEmpty = "Belum ada pemakaian token tercatat.",
-    languageSectionTitle = "Bahasa",
-    uiLanguageLabel = "Bahasa antarmuka",
-    summaryLanguageLabel = "Bahasa hasil ringkasan",
-    summaryLangFollowUi = "Ikuti bahasa UI",
-    summaryLangIndonesian = "Indonesia",
-    summaryLangEnglish = "English",
-    summaryLangAuto = "Ikuti bahasa rapat",
-    appearanceSectionTitle = "Tampilan",
-    themeSystem = "Sistem",
-    themeLight = "Terang",
-    themeDark = "Gelap",
-    storageSectionTitle = "Penyimpanan Audio",
-    keepAudioTitle = "Simpan file audio setelah ringkasan selesai",
-    keepAudioSubtitle = "Aktifkan jika ingin memutar ulang audio per segmen dari layar detail.",
-    privacyBackupSectionTitle = "Privasi & Cadangan Terenkripsi",
-    biometricLockTitle = "Kunci aplikasi dengan biometrik",
-    biometricLockSubtitle = "Minta sidik jari, wajah, atau PIN perangkat setiap kali Meetary dibuka.",
-    biometricUnavailableNote = "Kunci layar atau biometrik belum aktif di pengaturan Android perangkat ini.",
-    biometricPromptTitle = "Buka Meetary",
-    biometricPromptSubtitle = "Verifikasi identitas untuk mengakses catatan rapat",
-    unlockAppCta = "Buka Kunci",
-    backupExportCta = "Ekspor Backup (.enc)",
-    backupRestoreCta = "Pulihkan Backup",
-    backupPassphraseExportTitle = "Sandi Enkripsi Backup",
-    backupPassphraseRestoreTitle = "Masukkan Sandi Backup",
-    backupPassphraseLabel = "Kata sandi (min. 6 karakter)",
-    backupPassphraseHint = "Gunakan sandi yang mudah diingat saat pindah HP",
-    backupPassphraseTooShort = "Minimal 6 karakter.",
-    backupExportSuccess = { count -> "Backup terenkripsi berhasil ($count rapat)." },
-    backupRestoreSuccess = { count -> "Pemulihan selesai ($count rapat dipulihkan)." },
+    }
+    override val rateLimitDisclaimer = "Acuan batas Free Tier per proyek. Kuota pasti mengikuti dashboard Google AI Studio."
+    override val customModelLabel = "Atau masukkan ID model kustom"
+    override val applyModelCta = "Pakai Model"
+    override val defaultTemplateSectionTitle = "Template Ringkasan Bawaan"
+    override val chunkSectionTitle = "Durasi Segmen Audio"
+    override val chunkSectionHelper = "Durasi lebih pendek membuat pengiriman lebih cepat dan aman saat sinyal kurang stabil."
+    override val minutesUnit: (min: Int) -> String = { min -> "$min menit" }
+    override val skipSilentTitle = "Lewati segmen hening otomatis"
+    override val skipSilentSubtitle = "Hemat kuota token dengan tidak mengirim segmen yang tidak memiliki suara percakapan."
+    override val glossarySectionTitle = "Kamus Istilah & Nama Peserta"
+    override val glossaryHelper = "Masukkan nama tim, proyek, atau singkatan (pisahkan koma atau baris baru) agar ejaan di transkrip lebih tepat."
+    override val glossaryHint = "Contoh: Meetary, ATOL, Budi Santoso, API v2"
+    override val saveGlossaryCta = "Simpan Kamus"
+    override val glossarySavedSnackbar = "Kamus istilah disimpan."
+    override val tokenUsageSectionTitle = "Pemakaian Token Gemini"
+    override val tokenUsageMonthLabel = "Bulan ini"
+    override val tokenUsageAllTimeLabel = "Total tersimpan"
+    override val tokenUsageSummary: (total: Long, prompt: Long, output: Long, calls: Int) -> String = { total, prompt, output, calls -> "$total token ($prompt input, $output output, $calls permintaan)" }
+    override val tokenUsageEmpty = "Belum ada pemakaian token tercatat."
+    override val languageSectionTitle = "Bahasa"
+    override val uiLanguageLabel = "Bahasa antarmuka"
+    override val summaryLanguageLabel = "Bahasa hasil ringkasan"
+    override val summaryLangFollowUi = "Ikuti bahasa UI"
+    override val summaryLangIndonesian = "Indonesia"
+    override val summaryLangEnglish = "English"
+    override val summaryLangAuto = "Ikuti bahasa rapat"
+    override val appearanceSectionTitle = "Tampilan"
+    override val themeSystem = "Sistem"
+    override val themeLight = "Terang"
+    override val themeDark = "Gelap"
+    override val storageSectionTitle = "Penyimpanan Audio"
+    override val keepAudioTitle = "Simpan file audio setelah ringkasan selesai"
+    override val keepAudioSubtitle = "Aktifkan jika ingin memutar ulang audio per segmen dari layar detail."
+    override val privacyBackupSectionTitle = "Privasi & Cadangan Terenkripsi"
+    override val biometricLockTitle = "Kunci aplikasi dengan biometrik"
+    override val biometricLockSubtitle = "Minta sidik jari, wajah, atau PIN perangkat setiap kali Meetary dibuka."
+    override val biometricUnavailableNote = "Kunci layar atau biometrik belum aktif di pengaturan Android perangkat ini."
+    override val biometricPromptTitle = "Buka Meetary"
+    override val biometricPromptSubtitle = "Verifikasi identitas untuk mengakses catatan rapat"
+    override val unlockAppCta = "Buka Kunci"
+    override val backupExportCta = "Ekspor Backup (.enc)"
+    override val backupRestoreCta = "Pulihkan Backup"
+    override val backupPassphraseExportTitle = "Sandi Enkripsi Backup"
+    override val backupPassphraseRestoreTitle = "Masukkan Sandi Backup"
+    override val backupPassphraseLabel = "Kata sandi (min. 6 karakter)"
+    override val backupPassphraseHint = "Gunakan sandi yang mudah diingat saat pindah HP"
+    override val backupPassphraseTooShort = "Minimal 6 karakter."
+    override val backupExportSuccess: (count: Int) -> String = { count -> "Backup terenkripsi berhasil ($count rapat)." }
+    override val backupRestoreSuccess: (count: Int) -> String = { count -> "Pemulihan selesai ($count rapat dipulihkan)." }
 
-    navMeetings = "Rapat",
-    navDocuments = "Dokumen",
-    navProjects = "Proyek",
-    uploadDocumentCta = "Unggah SOP / PDF",
-    pasteTextShortCta = "Tempel Teks",
-    importShortCta = "Impor",
-    analyzingDocumentLabel = "Memecah dokumen & menyusun mind map...",
-    emptyDocumentsTitle = "Belum ada breakdown dokumen",
-    emptyDocumentsBody = "Unggah file SOP, alur bisnis (PDF, DOCX, TXT, MD), atau tempel teks untuk dipecah menjadi tahapan alur dan mind map brainstorming.",
-    documentNotFoundTitle = "Dokumen tidak ditemukan",
-    documentNotFoundBody = "Dokumen breakdown ini mungkin sudah dihapus.",
-    documentAnalysisFailedTitle = "Gagal menganalisis dokumen",
-    docStatusAnalyzing = "Menganalisis",
-    mindMapBranchesCount = { c -> "$c cabang" },
-    tabMindMap = "Mind Map",
-    tabWorkflowSop = "Alur & SOP",
-    tabBrainstorm = "Brainstorming",
-    mindMapCanvasMode = "Kanvas Visual",
-    mindMapOutlineMode = "Pohon Interaktif",
-    mindMapCanvasHint = "Geser dengan satu jari untuk memindahkan kanvas, cubit atau pakai tombol +/- untuk zoom.",
-    mindMapZoomIn = "Perbesar mind map",
-    mindMapZoomOut = "Perkecil mind map",
-    mindMapResetView = "Atur ulang tampilan mind map",
-    addNodeShortCta = "Tambah Ide",
-    addBrainstormNodeTitle = "Tambah cabang brainstorming",
-    mindMapNodeLabel = "Judul cabang / ide",
-    mindMapNodeNote = "Catatan singkat (opsional)",
-    workflowStepsTitle = "Tahapan Alur & SOP",
-    brainstormPromptsTitle = "Pertanyaan & Ide Brainstorming",
-    addToMindMapCta = "Masukkan ke Mind Map",
-    addedToMindMapSnackbar = "Ide ditambahkan ke Mind Map.",
-    pasteDocumentDialogTitle = "Tempel teks SOP / dokumen",
-    documentTitleLabel = "Judul dokumen",
-    documentTitleHint = "Contoh: SOP Onboarding Klien",
-    documentBodyLabel = "Isi dokumen / alur bisnis",
-    documentBodyHint = "Tempel isi SOP atau catatan proses di sini...",
-    analyzeDocumentCta = "Buat Mind Map",
-    deleteDocumentCta = "Hapus Dokumen",
-    deleteDocumentDialogTitle = "Hapus breakdown dokumen?",
-    deleteDocumentDialogBody = "Ringkasan SOP dan mind map untuk dokumen ini akan dihapus permanen.",
-    assignProjectCta = "Proyek",
-    standaloneOption = "Mandiri (Tanpa Proyek)",
-    createProjectCta = "Buat Proyek",
-    createProjectTitle = "Proyek baru",
-    editProjectTitle = "Ubah proyek",
-    projectNameLabel = "Nama proyek",
-    projectDescLabel = "Deskripsi singkat (opsional)",
-    emptyProjectsTitle = "Belum ada proyek",
-    emptyProjectsBody = "Buat proyek untuk menggabungkan rekaman rapat dan dokumen mind map dalam satu tempat, atau tetap rekam mandiri dari tab Rapat.",
-    projectNotFoundTitle = "Proyek tidak ditemukan",
-    projectNotFoundBody = "Proyek ini mungkin sudah dihapus.",
-    deleteProjectDialogTitle = "Hapus proyek?",
-    deleteProjectDialogBody = "Folder proyek dihapus, tetapi rekaman rapat dan dokumen di dalamnya tetap aman sebagai item mandiri.",
-    recordInProjectCta = "Rekam di Proyek Ini",
-    projectMeetingsEmptyTitle = "Belum ada rekaman di proyek ini",
-    projectMeetingsEmptyBody = "Mulai rekam rapat baru atau impor file audio langsung untuk proyek ini.",
-    projectMeetingsCount = { c -> "$c rapat" },
-    projectDocumentsCount = { c -> "$c dokumen" }
-)
+    override val navMeetings = "Rapat"
+    override val navDocuments = "Dokumen"
+    override val navProjects = "Proyek"
+    override val uploadDocumentCta = "Unggah SOP / PDF"
+    override val pasteTextShortCta = "Tempel Teks"
+    override val importShortCta = "Impor"
+    override val analyzingDocumentLabel = "Memecah dokumen & menyusun mind map..."
+    override val emptyDocumentsTitle = "Belum ada breakdown dokumen"
+    override val emptyDocumentsBody = "Unggah file SOP, alur bisnis (PDF, DOCX, TXT, MD), atau tempel teks untuk dipecah menjadi tahapan alur dan mind map brainstorming."
+    override val documentNotFoundTitle = "Dokumen tidak ditemukan"
+    override val documentNotFoundBody = "Dokumen breakdown ini mungkin sudah dihapus."
+    override val documentAnalysisFailedTitle = "Gagal menganalisis dokumen"
+    override val docStatusAnalyzing = "Menganalisis"
+    override val mindMapBranchesCount: (count: Int) -> String = { c -> "$c cabang" }
+    override val tabMindMap = "Mind Map"
+    override val tabWorkflowSop = "Alur & SOP"
+    override val tabBrainstorm = "Brainstorming"
+    override val mindMapCanvasMode = "Kanvas Visual"
+    override val mindMapOutlineMode = "Pohon Interaktif"
+    override val mindMapCanvasHint = "Geser dengan satu jari untuk memindahkan kanvas, cubit atau pakai tombol +/- untuk zoom."
+    override val mindMapZoomIn = "Perbesar mind map"
+    override val mindMapZoomOut = "Perkecil mind map"
+    override val mindMapResetView = "Atur ulang tampilan mind map"
+    override val addNodeShortCta = "Tambah Ide"
+    override val addBrainstormNodeTitle = "Tambah cabang brainstorming"
+    override val mindMapNodeLabel = "Judul cabang / ide"
+    override val mindMapNodeNote = "Catatan singkat (opsional)"
+    override val workflowStepsTitle = "Tahapan Alur & SOP"
+    override val brainstormPromptsTitle = "Pertanyaan & Ide Brainstorming"
+    override val addToMindMapCta = "Masukkan ke Mind Map"
+    override val addedToMindMapSnackbar = "Ide ditambahkan ke Mind Map."
+    override val pasteDocumentDialogTitle = "Tempel teks SOP / dokumen"
+    override val documentTitleLabel = "Judul dokumen"
+    override val documentTitleHint = "Contoh: SOP Onboarding Klien"
+    override val documentBodyLabel = "Isi dokumen / alur bisnis"
+    override val documentBodyHint = "Tempel isi SOP atau catatan proses di sini..."
+    override val analyzeDocumentCta = "Buat Mind Map"
+    override val deleteDocumentCta = "Hapus Dokumen"
+    override val deleteDocumentDialogTitle = "Hapus breakdown dokumen?"
+    override val deleteDocumentDialogBody = "Ringkasan SOP dan mind map untuk dokumen ini akan dihapus permanen."
+    override val assignProjectCta = "Proyek"
+    override val standaloneOption = "Mandiri (Tanpa Proyek)"
+    override val createProjectCta = "Buat Proyek"
+    override val createProjectTitle = "Proyek baru"
+    override val editProjectTitle = "Ubah proyek"
+    override val projectNameLabel = "Nama proyek"
+    override val projectDescLabel = "Deskripsi singkat (opsional)"
+    override val emptyProjectsTitle = "Belum ada proyek"
+    override val emptyProjectsBody = "Buat proyek untuk menggabungkan rekaman rapat dan dokumen mind map dalam satu tempat, atau tetap rekam mandiri dari tab Rapat."
+    override val projectNotFoundTitle = "Proyek tidak ditemukan"
+    override val projectNotFoundBody = "Proyek ini mungkin sudah dihapus."
+    override val deleteProjectDialogTitle = "Hapus proyek?"
+    override val deleteProjectDialogBody = "Folder proyek dihapus, tetapi rekaman rapat dan dokumen di dalamnya tetap aman sebagai item mandiri."
+    override val recordInProjectCta = "Rekam di Proyek Ini"
+    override val projectMeetingsEmptyTitle = "Belum ada rekaman di proyek ini"
+    override val projectMeetingsEmptyBody = "Mulai rekam rapat baru atau impor file audio langsung untuk proyek ini."
+    override val projectMeetingsCount: (count: Int) -> String = { c -> "$c rapat" }
+    override val projectDocumentsCount: (count: Int) -> String = { c -> "$c dokumen" }
+}
 
-val EnglishStrings = AppStrings(
-    appName = "Meetary",
-    homeTitle = "Meetary",
-    homeSubtitle = "Structured meeting minutes from chunked audio",
-    searchPlaceholder = "Search title, overview, decisions, or tag",
-    clearSearch = "Clear search",
-    startRecordingCta = "Start Recording",
-    importAudioCta = "Import audio file",
-    importingAudioLabel = "Splitting and importing audio...",
-    openTasksLabel = "Open tasks",
-    allProjectsChip = "All",
-    resumeRecordingBanner = "Recording in progress",
-    openActiveSession = "Open Session",
-    apiKeyMissingTitle = "Google AI Studio API key not set",
-    apiKeyMissingBody = "Add your API key in Settings so recorded audio chunks can be sent to Gemini and summarized.",
-    configureApiKeyCta = "Set API Key",
-    emptyMeetingsTitle = "No meeting notes yet",
-    emptyMeetingsBody = "Record from your microphone or import an audio file. Audio splits automatically every few minutes, processes in the background, and merges into an overview, key decisions, and action items.",
-    emptySearchTitle = "No matching meetings",
-    emptySearchBody = "Try another keyword or clear the active project filter.",
-    loadingArchive = "Loading meeting archive...",
-    settingsLabel = "Settings",
-    toggleThemeLabel = "Toggle light or dark theme",
-    statusRecording = "Recording",
-    statusFinalizing = "Summarizing",
-    statusCompleted = "Completed",
-    statusAttention = "Needs attention",
-    chunksCountLabel = { done, total -> "$done/$total chunks" },
-    actionsCountLabel = { done, total -> "$done/$total tasks" },
+@Immutable
+object EnglishStrings : AppStrings {
+    override val appName = "Meetary"
+    override val homeTitle = "Meetary"
+    override val homeSubtitle = "Structured meeting minutes from chunked audio"
+    override val searchPlaceholder = "Search title, overview, decisions, or tag"
+    override val clearSearch = "Clear search"
+    override val startRecordingCta = "Start Recording"
+    override val importAudioCta = "Import audio file"
+    override val importingAudioLabel = "Splitting and importing audio..."
+    override val openTasksLabel = "Open tasks"
+    override val allProjectsChip = "All"
+    override val resumeRecordingBanner = "Recording in progress"
+    override val openActiveSession = "Open Session"
+    override val apiKeyMissingTitle = "Google AI Studio API key not set"
+    override val apiKeyMissingBody = "Add your API key in Settings so recorded audio chunks can be sent to Gemini and summarized."
+    override val configureApiKeyCta = "Set API Key"
+    override val emptyMeetingsTitle = "No meeting notes yet"
+    override val emptyMeetingsBody = "Record from your microphone or import an audio file. Audio splits automatically every few minutes, processes in the background, and merges into an overview, key decisions, and action items."
+    override val emptySearchTitle = "No matching meetings"
+    override val emptySearchBody = "Try another keyword or clear the active project filter."
+    override val loadingArchive = "Loading meeting archive..."
+    override val settingsLabel = "Settings"
+    override val toggleThemeLabel = "Toggle light or dark theme"
+    override val statusRecording = "Recording"
+    override val statusFinalizing = "Summarizing"
+    override val statusCompleted = "Completed"
+    override val statusAttention = "Needs attention"
+    override val chunksCountLabel: (done: Int, total: Int) -> String = { done, total -> "$done/$total chunks" }
+    override val actionsCountLabel: (done: Int, total: Int) -> String = { done, total -> "$done/$total tasks" }
 
-    openTasksTitle = "Open Action Items",
-    openTasksEmptyTitle = "All tasks completed",
-    openTasksEmptyBody = "Unchecked action items from every meeting are collected here.",
-    addToCalendarCta = "Calendar",
-    setReminderCta = "Remind",
-    clearReminderCta = "Clear Reminder",
-    reminderDialogTitle = "Schedule task reminder",
-    reminderIn1Hour = "In 1 hour",
-    reminderIn3Hours = "In 3 hours",
-    reminderTomorrowMorning = "Tomorrow at 09:00",
-    reminderScheduledSnackbar = "Task reminder scheduled.",
-    reminderClearedSnackbar = "Task reminder canceled.",
+    override val openTasksTitle = "Open Action Items"
+    override val openTasksEmptyTitle = "All tasks completed"
+    override val openTasksEmptyBody = "Unchecked action items from every meeting are collected here."
+    override val addToCalendarCta = "Calendar"
+    override val setReminderCta = "Remind"
+    override val clearReminderCta = "Clear Reminder"
+    override val reminderDialogTitle = "Schedule task reminder"
+    override val reminderIn1Hour = "In 1 hour"
+    override val reminderIn3Hours = "In 3 hours"
+    override val reminderTomorrowMorning = "Tomorrow at 09:00"
+    override val reminderScheduledSnackbar = "Task reminder scheduled."
+    override val reminderClearedSnackbar = "Task reminder canceled."
 
-    recordScreenTitle = "Recording Session",
-    meetingTitleLabel = "Meeting title (optional)",
-    meetingTitleHint = "Example: Q3 Product Sync",
-    projectTagLabel = "Project tag (optional)",
-    projectTagHint = "Example: Mobile App, Client A",
-    templateLabel = "Summary template",
-    templateName = { t ->
+    override val recordScreenTitle = "Recording Session"
+    override val meetingTitleLabel = "Meeting title (optional)"
+    override val meetingTitleHint = "Example: Q3 Product Sync"
+    override val projectTagLabel = "Project tag (optional)"
+    override val projectTagHint = "Example: Mobile App, Client A"
+    override val templateLabel = "Summary template"
+    override val templateName: (MeetingTemplate) -> String = { t ->
         when (t) {
             MeetingTemplate.GENERAL -> "General Meeting"
             MeetingTemplate.STANDUP -> "Daily Standup"
@@ -639,244 +642,244 @@ val EnglishStrings = AppStrings(
             MeetingTemplate.CLIENT -> "Client Call"
             MeetingTemplate.LECTURE -> "Lecture / Talk"
         }
-    },
-    micPermissionTitle = "Microphone permission required",
-    micPermissionBody = "Meetary needs microphone access to record your meeting and split audio into short segments.",
-    grantMicPermissionCta = "Allow Microphone",
-    readyToRecordHint = { min -> "Audio automatically rotates every $min minutes and uploads to Gemini in the background." },
-    beginCaptureCta = "Start Capture",
-    pauseCta = "Pause",
-    resumeCta = "Resume",
-    sendChunkNowCta = "Send Chunk",
-    stopAndSummarizeCta = "Stop & Summarize",
-    markMomentCta = "Mark Moment",
-    bookmarkDialogTitle = "Mark key moment",
-    bookmarkNoteHint = "Short note (optional, e.g. Pricing decision)",
-    bookmarksTitle = "Marked Moments",
-    activeChunkProgress = { idx, elapsed, target -> "Chunk #$idx  $elapsed / $target" },
-    liveChunkFeedTitle = "Audio Chunk Queue",
-    liveChunkFeedEmpty = "The first audio segment is recording and will appear here once queued for Gemini.",
-    recordingPausedState = "Paused",
-    recordingActiveState = "Recording live",
-    apiKeyWarningDuringRecord = "API key is missing. Audio will still record locally and can be retried after saving your key.",
+    }
+    override val micPermissionTitle = "Microphone permission required"
+    override val micPermissionBody = "Meetary needs microphone access to record your meeting and split audio into short segments."
+    override val grantMicPermissionCta = "Allow Microphone"
+    override val readyToRecordHint: (chunkMinutes: Int) -> String = { min -> "Audio automatically rotates every $min minutes and uploads to Gemini in the background." }
+    override val beginCaptureCta = "Start Capture"
+    override val pauseCta = "Pause"
+    override val resumeCta = "Resume"
+    override val sendChunkNowCta = "Send Chunk"
+    override val stopAndSummarizeCta = "Stop & Summarize"
+    override val markMomentCta = "Mark Moment"
+    override val bookmarkDialogTitle = "Mark key moment"
+    override val bookmarkNoteHint = "Short note (optional, e.g. Pricing decision)"
+    override val bookmarksTitle = "Marked Moments"
+    override val activeChunkProgress: (index: Int, elapsed: String, target: String) -> String = { idx, elapsed, target -> "Chunk #$idx  $elapsed / $target" }
+    override val liveChunkFeedTitle = "Audio Chunk Queue"
+    override val liveChunkFeedEmpty = "The first audio segment is recording and will appear here once queued for Gemini."
+    override val recordingPausedState = "Paused"
+    override val recordingActiveState = "Recording live"
+    override val apiKeyWarningDuringRecord = "API key is missing. Audio will still record locally and can be retried after saving your key."
 
-    detailBackLabel = "Back",
-    detailLoading = "Opening meeting notes...",
-    detailNotFoundTitle = "Meeting not found",
-    detailNotFoundBody = "This meeting may have been deleted from the device.",
-    returnHomeCta = "Return to List",
-    moreActionsLabel = "More actions",
-    tabSummary = "Summary",
-    tabTranscript = "Transcript",
-    tabAsk = "Ask Meeting",
-    tabSegments = "Chunks",
-    overviewSectionTitle = "Overview",
-    momParticipantsTitle = "Participants",
-    momAgendaTitle = "Agenda",
-    momDiscussionTitle = "Discussion Points",
-    momOutcomeLabel = "Outcome:",
-    momOpenIssuesTitle = "Open Issues / Parking Lot",
-    editParticipantsCta = "Edit MoM Participants",
-    editParticipantsHelper = "Separate participant names by line or comma.",
-    editAgendaCta = "Edit MoM Agenda",
-    editAgendaHelper = "Enter one agenda item per line.",
-    editOpenIssuesCta = "Edit Open Issues",
-    editOpenIssuesHelper = "Enter one open issue or parking lot item per line.",
-    decisionsSectionTitle = "Key Decisions",
-    actionItemsSectionTitle = "Action Items",
-    chunksSectionTitle = "Audio Chunks",
-    finalizingBannerTitle = "Building final summary",
-    finalizingBannerBody = "Remaining audio segments are being processed and merged into structured minutes.",
-    attentionBannerTitle = "Some segments failed to process",
-    retryAllCta = "Retry Failed",
-    regenerateSummaryCta = "Regenerate Summary",
-    noDecisionsText = "No explicit decisions were captured in this meeting.",
-    noActionItemsText = "No action items were captured in this meeting.",
-    copySummaryCta = "Copy",
-    shareSummaryCta = "Share",
-    exportMarkdownCta = "Export Markdown (.md)",
-    exportPdfCta = "Save Editorial PDF",
-    sharePdfCta = "Share / Open PDF",
-    exportedSnackbar = "File exported.",
-    renameMeetingCta = "Rename",
-    editProjectTagCta = "Edit Project Tag",
-    changeTemplateCta = "Change Template & Regenerate",
-    deleteMeetingCta = "Delete Meeting",
-    editOverviewCta = "Edit",
-    editDecisionsCta = "Edit",
-    editDecisionsHelper = "Enter one decision per line.",
-    addActionItemCta = "Add Task",
-    actionDescLabel = "Task description",
-    actionOwnerLabel = "Owner (optional)",
-    actionDueLabel = "Due hint (optional)",
-    deleteItemLabel = "Delete task",
-    copiedSnackbar = "Summary copied to clipboard.",
-    deleteDialogTitle = "Delete meeting notes?",
-    deleteDialogBody = "The summary, checklist, Q&A history, and any remaining audio chunk files for this meeting will be permanently removed.",
-    cancelLabel = "Cancel",
-    confirmDeleteLabel = "Delete",
-    saveLabel = "Save",
-    renameDialogTitle = "Rename meeting",
-    chunkStatusQueued = "Queued",
-    chunkStatusProcessing = "Processing",
-    chunkStatusDone = "Done",
-    chunkStatusFailed = "Failed",
-    chunkStatusSkippedSilent = "Silent (skipped)",
-    retryChunkCta = "Retry",
-    processSilentChunkCta = "Process Anyway",
-    playChunkLabel = "Play chunk audio",
-    pauseChunkLabel = "Pause chunk audio",
-    segmentLabel = { idx, offset -> "Chunk #$idx ($offset)" },
-    tokensUsedLabel = { total -> "$total tokens" },
+    override val detailBackLabel = "Back"
+    override val detailLoading = "Opening meeting notes..."
+    override val detailNotFoundTitle = "Meeting not found"
+    override val detailNotFoundBody = "This meeting may have been deleted from the device."
+    override val returnHomeCta = "Return to List"
+    override val moreActionsLabel = "More actions"
+    override val tabSummary = "Summary"
+    override val tabTranscript = "Transcript"
+    override val tabAsk = "Ask Meeting"
+    override val tabSegments = "Chunks"
+    override val overviewSectionTitle = "Overview"
+    override val momParticipantsTitle = "Participants"
+    override val momAgendaTitle = "Agenda"
+    override val momDiscussionTitle = "Discussion Points"
+    override val momOutcomeLabel = "Outcome:"
+    override val momOpenIssuesTitle = "Open Issues / Parking Lot"
+    override val editParticipantsCta = "Edit MoM Participants"
+    override val editParticipantsHelper = "Separate participant names by line or comma."
+    override val editAgendaCta = "Edit MoM Agenda"
+    override val editAgendaHelper = "Enter one agenda item per line."
+    override val editOpenIssuesCta = "Edit Open Issues"
+    override val editOpenIssuesHelper = "Enter one open issue or parking lot item per line."
+    override val decisionsSectionTitle = "Key Decisions"
+    override val actionItemsSectionTitle = "Action Items"
+    override val chunksSectionTitle = "Audio Chunks"
+    override val finalizingBannerTitle = "Building final summary"
+    override val finalizingBannerBody = "Remaining audio segments are being processed and merged into structured minutes."
+    override val attentionBannerTitle = "Some segments failed to process"
+    override val retryAllCta = "Retry Failed"
+    override val regenerateSummaryCta = "Regenerate Summary"
+    override val noDecisionsText = "No explicit decisions were captured in this meeting."
+    override val noActionItemsText = "No action items were captured in this meeting."
+    override val copySummaryCta = "Copy"
+    override val shareSummaryCta = "Share"
+    override val exportMarkdownCta = "Export Markdown (.md)"
+    override val exportPdfCta = "Save Editorial PDF"
+    override val sharePdfCta = "Share / Open PDF"
+    override val exportedSnackbar = "File exported."
+    override val renameMeetingCta = "Rename"
+    override val editProjectTagCta = "Edit Project Tag"
+    override val changeTemplateCta = "Change Template & Regenerate"
+    override val deleteMeetingCta = "Delete Meeting"
+    override val editOverviewCta = "Edit"
+    override val editDecisionsCta = "Edit"
+    override val editDecisionsHelper = "Enter one decision per line."
+    override val addActionItemCta = "Add Task"
+    override val actionDescLabel = "Task description"
+    override val actionOwnerLabel = "Owner (optional)"
+    override val actionDueLabel = "Due hint (optional)"
+    override val deleteItemLabel = "Delete task"
+    override val copiedSnackbar = "Summary copied to clipboard."
+    override val deleteDialogTitle = "Delete meeting notes?"
+    override val deleteDialogBody = "The summary, checklist, Q&A history, and any remaining audio chunk files for this meeting will be permanently removed."
+    override val cancelLabel = "Cancel"
+    override val confirmDeleteLabel = "Delete"
+    override val saveLabel = "Save"
+    override val renameDialogTitle = "Rename meeting"
+    override val chunkStatusQueued = "Queued"
+    override val chunkStatusProcessing = "Processing"
+    override val chunkStatusDone = "Done"
+    override val chunkStatusFailed = "Failed"
+    override val chunkStatusSkippedSilent = "Silent (skipped)"
+    override val retryChunkCta = "Retry"
+    override val processSilentChunkCta = "Process Anyway"
+    override val playChunkLabel = "Play chunk audio"
+    override val pauseChunkLabel = "Pause chunk audio"
+    override val segmentLabel: (index: Int, offset: String) -> String = { idx, offset -> "Chunk #$idx ($offset)" }
+    override val tokensUsedLabel: (total: Int) -> String = { total -> "$total tokens" }
 
-    transcriptSearchPlaceholder = "Search inside transcript",
-    transcriptEmptyTitle = "No transcript yet",
-    transcriptEmptyBody = "Segment transcripts appear here once audio chunks finish processing.",
-    askPlaceholder = "Ask a question about this meeting...",
-    askSendCta = "Ask",
-    askEmptyTitle = "Ask about this meeting",
-    askEmptyBody = "Ask specific questions about decisions, reasoning, or details discussed in the recorded segments.",
-    askThinkingLabel = "Searching meeting notes for an answer...",
+    override val transcriptSearchPlaceholder = "Search inside transcript"
+    override val transcriptEmptyTitle = "No transcript yet"
+    override val transcriptEmptyBody = "Segment transcripts appear here once audio chunks finish processing."
+    override val askPlaceholder = "Ask a question about this meeting..."
+    override val askSendCta = "Ask"
+    override val askEmptyTitle = "Ask about this meeting"
+    override val askEmptyBody = "Ask specific questions about decisions, reasoning, or details discussed in the recorded segments."
+    override val askThinkingLabel = "Searching meeting notes for an answer..."
 
-    settingsTitle = "Settings",
-    apiSectionTitle = "Google AI Studio API Key",
-    apiSectionHelper = "Your key is encrypted locally with Android Keystore and sent directly from this device to Gemini.",
-    apiKeyFieldLabel = "API Key",
-    apiKeyFieldHint = "Paste AIza... key",
-    apiKeySavedStatus = { masked -> "Encrypted key saved: $masked" },
-    apiKeyNotSetStatus = "No API key saved yet",
-    saveApiKeyCta = "Save Key",
-    clearApiKeyCta = "Remove Key",
-    testConnectionCta = "Test Connection",
-    testingConnectionLabel = "Testing connection...",
-    connectionSuccessLabel = { model -> "Connected to $model" },
-    connectionFailedLabel = { reason -> "Connection failed: $reason" },
-    apiKeySavedSnackbar = "API key encrypted and saved.",
-    apiKeyClearedSnackbar = "API key removed from device.",
-    showKeyLabel = "Show API key",
-    hideKeyLabel = "Hide API key",
+    override val settingsTitle = "Settings"
+    override val apiSectionTitle = "Google AI Studio API Key"
+    override val apiSectionHelper = "Your key is encrypted locally with Android Keystore and sent directly from this device to Gemini."
+    override val apiKeyFieldLabel = "API Key"
+    override val apiKeyFieldHint = "Paste AIza... key"
+    override val apiKeySavedStatus: (masked: String) -> String = { masked -> "Encrypted key saved: $masked" }
+    override val apiKeyNotSetStatus = "No API key saved yet"
+    override val saveApiKeyCta = "Save Key"
+    override val clearApiKeyCta = "Remove Key"
+    override val testConnectionCta = "Test Connection"
+    override val testingConnectionLabel = "Testing connection..."
+    override val connectionSuccessLabel: (model: String) -> String = { model -> "Connected to $model" }
+    override val connectionFailedLabel: (reason: String) -> String = { reason -> "Connection failed: $reason" }
+    override val apiKeySavedSnackbar = "API key encrypted and saved."
+    override val apiKeyClearedSnackbar = "API key removed from device."
+    override val showKeyLabel = "Show API key"
+    override val hideKeyLabel = "Hide API key"
 
-    modelSectionTitle = "Gemini Model & Rate Limits",
-    modelDropdownLabel = "Select active model",
-    syncModelsCta = "Sync Models from AI Studio",
-    syncingModelsLabel = "Fetching model list...",
-    modelsSyncedStatus = { count -> "$count active models loaded from your AI Studio account." },
-    rateLimitUsageLabel = { today, rpd, minute, rpm ->
+    override val modelSectionTitle = "Gemini Model & Rate Limits"
+    override val modelDropdownLabel = "Select active model"
+    override val syncModelsCta = "Sync Models from AI Studio"
+    override val syncingModelsLabel = "Fetching model list..."
+    override val modelsSyncedStatus: (count: Int) -> String = { count -> "$count active models loaded from your AI Studio account." }
+    override val rateLimitUsageLabel: (todayCount: Int, rpdLimit: Int?, minuteCount: Int, rpmLimit: Int?) -> String = { today, rpd, minute, rpm ->
         val rpdText = if (rpd != null) "$today/$rpd RPD" else "$today req today"
         val rpmText = if (rpm != null) "$minute/$rpm RPM" else "$minute req/min"
         "Local usage: $rpdText  |  $rpmText"
-    },
-    rateLimitDisclaimer = "Reference Free Tier limits per project. Exact live caps follow your Google AI Studio dashboard.",
-    customModelLabel = "Or enter a custom model ID",
-    applyModelCta = "Apply Model",
-    defaultTemplateSectionTitle = "Default Summary Template",
-    chunkSectionTitle = "Audio Chunk Interval",
-    chunkSectionHelper = "Shorter chunks upload faster and recover more easily on unstable connections.",
-    minutesUnit = { min -> if (min == 1) "1 minute" else "$min minutes" },
-    skipSilentTitle = "Skip silent chunks automatically",
-    skipSilentSubtitle = "Save token quota by skipping segments with no detected speech.",
-    glossarySectionTitle = "Glossary & Participant Names",
-    glossaryHelper = "List team names, projects, or acronyms (comma or line separated) to improve transcription spelling.",
-    glossaryHint = "Example: Meetary, ATOL, Budi Santoso, API v2",
-    saveGlossaryCta = "Save Glossary",
-    glossarySavedSnackbar = "Glossary saved.",
-    tokenUsageSectionTitle = "Gemini Token Usage",
-    tokenUsageMonthLabel = "This month",
-    tokenUsageAllTimeLabel = "All recorded",
-    tokenUsageSummary = { total, prompt, output, calls -> "$total tokens ($prompt in, $output out, $calls requests)" },
-    tokenUsageEmpty = "No Gemini token usage recorded yet.",
-    languageSectionTitle = "Language",
-    uiLanguageLabel = "Interface language",
-    summaryLanguageLabel = "Summary output language",
-    summaryLangFollowUi = "Follow UI language",
-    summaryLangIndonesian = "Indonesian",
-    summaryLangEnglish = "English",
-    summaryLangAuto = "Match spoken language",
-    appearanceSectionTitle = "Appearance",
-    themeSystem = "System",
-    themeLight = "Light",
-    themeDark = "Dark",
-    storageSectionTitle = "Audio Storage",
-    keepAudioTitle = "Keep audio files after summary finishes",
-    keepAudioSubtitle = "Enable if you want to play back individual audio segments in meeting detail.",
-    privacyBackupSectionTitle = "Privacy & Encrypted Backup",
-    biometricLockTitle = "Biometric app lock",
-    biometricLockSubtitle = "Require fingerprint, face, or device PIN whenever opening Meetary.",
-    biometricUnavailableNote = "Device lock or biometrics are not configured in Android Settings.",
-    biometricPromptTitle = "Unlock Meetary",
-    biometricPromptSubtitle = "Verify your identity to access meeting notes",
-    unlockAppCta = "Unlock",
-    backupExportCta = "Export Backup (.enc)",
-    backupRestoreCta = "Restore Backup",
-    backupPassphraseExportTitle = "Backup Encryption Passphrase",
-    backupPassphraseRestoreTitle = "Enter Backup Passphrase",
-    backupPassphraseLabel = "Passphrase (min. 6 characters)",
-    backupPassphraseHint = "Remember this passphrase for restoring on another phone",
-    backupPassphraseTooShort = "At least 6 characters required.",
-    backupExportSuccess = { count -> "Encrypted backup saved ($count meetings)." },
-    backupRestoreSuccess = { count -> "Restore finished ($count meetings restored)." },
+    }
+    override val rateLimitDisclaimer = "Reference Free Tier limits per project. Exact live caps follow your Google AI Studio dashboard."
+    override val customModelLabel = "Or enter a custom model ID"
+    override val applyModelCta = "Apply Model"
+    override val defaultTemplateSectionTitle = "Default Summary Template"
+    override val chunkSectionTitle = "Audio Chunk Interval"
+    override val chunkSectionHelper = "Shorter chunks upload faster and recover more easily on unstable connections."
+    override val minutesUnit: (min: Int) -> String = { min -> if (min == 1) "1 minute" else "$min minutes" }
+    override val skipSilentTitle = "Skip silent chunks automatically"
+    override val skipSilentSubtitle = "Save token quota by skipping segments with no detected speech."
+    override val glossarySectionTitle = "Glossary & Participant Names"
+    override val glossaryHelper = "List team names, projects, or acronyms (comma or line separated) to improve transcription spelling."
+    override val glossaryHint = "Example: Meetary, ATOL, Budi Santoso, API v2"
+    override val saveGlossaryCta = "Save Glossary"
+    override val glossarySavedSnackbar = "Glossary saved."
+    override val tokenUsageSectionTitle = "Gemini Token Usage"
+    override val tokenUsageMonthLabel = "This month"
+    override val tokenUsageAllTimeLabel = "All recorded"
+    override val tokenUsageSummary: (total: Long, prompt: Long, output: Long, calls: Int) -> String = { total, prompt, output, calls -> "$total tokens ($prompt in, $output out, $calls requests)" }
+    override val tokenUsageEmpty = "No Gemini token usage recorded yet."
+    override val languageSectionTitle = "Language"
+    override val uiLanguageLabel = "Interface language"
+    override val summaryLanguageLabel = "Summary output language"
+    override val summaryLangFollowUi = "Follow UI language"
+    override val summaryLangIndonesian = "Indonesian"
+    override val summaryLangEnglish = "English"
+    override val summaryLangAuto = "Match spoken language"
+    override val appearanceSectionTitle = "Appearance"
+    override val themeSystem = "System"
+    override val themeLight = "Light"
+    override val themeDark = "Dark"
+    override val storageSectionTitle = "Audio Storage"
+    override val keepAudioTitle = "Keep audio files after summary finishes"
+    override val keepAudioSubtitle = "Enable if you want to play back individual audio segments in meeting detail."
+    override val privacyBackupSectionTitle = "Privacy & Encrypted Backup"
+    override val biometricLockTitle = "Biometric app lock"
+    override val biometricLockSubtitle = "Require fingerprint, face, or device PIN whenever opening Meetary."
+    override val biometricUnavailableNote = "Device lock or biometrics are not configured in Android Settings."
+    override val biometricPromptTitle = "Unlock Meetary"
+    override val biometricPromptSubtitle = "Verify your identity to access meeting notes"
+    override val unlockAppCta = "Unlock"
+    override val backupExportCta = "Export Backup (.enc)"
+    override val backupRestoreCta = "Restore Backup"
+    override val backupPassphraseExportTitle = "Backup Encryption Passphrase"
+    override val backupPassphraseRestoreTitle = "Enter Backup Passphrase"
+    override val backupPassphraseLabel = "Passphrase (min. 6 characters)"
+    override val backupPassphraseHint = "Remember this passphrase for restoring on another phone"
+    override val backupPassphraseTooShort = "At least 6 characters required."
+    override val backupExportSuccess: (count: Int) -> String = { count -> "Encrypted backup saved ($count meetings)." }
+    override val backupRestoreSuccess: (count: Int) -> String = { count -> "Restore finished ($count meetings restored)." }
 
-    navMeetings = "Meetings",
-    navDocuments = "Documents",
-    navProjects = "Projects",
-    uploadDocumentCta = "Upload SOP / PDF",
-    pasteTextShortCta = "Paste Text",
-    importShortCta = "Import",
-    analyzingDocumentLabel = "Breaking down document & building mind map...",
-    emptyDocumentsTitle = "No document breakdowns yet",
-    emptyDocumentsBody = "Upload an SOP or business flow (PDF, DOCX, TXT, MD), or paste text to break it into workflow steps and an interactive brainstorming mind map.",
-    documentNotFoundTitle = "Document not found",
-    documentNotFoundBody = "This document breakdown may have been deleted.",
-    documentAnalysisFailedTitle = "Document analysis failed",
-    docStatusAnalyzing = "Analyzing",
-    mindMapBranchesCount = { c -> "$c branches" },
-    tabMindMap = "Mind Map",
-    tabWorkflowSop = "Workflow & SOP",
-    tabBrainstorm = "Brainstorming",
-    mindMapCanvasMode = "Visual Canvas",
-    mindMapOutlineMode = "Interactive Tree",
-    mindMapCanvasHint = "Drag to pan, pinch or use the +/- buttons to zoom the mind map.",
-    mindMapZoomIn = "Zoom in mind map",
-    mindMapZoomOut = "Zoom out mind map",
-    mindMapResetView = "Reset mind map view",
-    addNodeShortCta = "Add Idea",
-    addBrainstormNodeTitle = "Add brainstorming node",
-    mindMapNodeLabel = "Branch or idea title",
-    mindMapNodeNote = "Short note (optional)",
-    workflowStepsTitle = "Workflow & SOP Steps",
-    brainstormPromptsTitle = "Brainstorming Questions & Ideas",
-    addToMindMapCta = "Add to Mind Map",
-    addedToMindMapSnackbar = "Idea added to Mind Map.",
-    pasteDocumentDialogTitle = "Paste SOP / document text",
-    documentTitleLabel = "Document title",
-    documentTitleHint = "Example: Client Onboarding SOP",
-    documentBodyLabel = "Document or workflow content",
-    documentBodyHint = "Paste your SOP or process notes here...",
-    analyzeDocumentCta = "Build Mind Map",
-    deleteDocumentCta = "Delete Document",
-    deleteDocumentDialogTitle = "Delete document breakdown?",
-    deleteDocumentDialogBody = "The SOP breakdown and mind map for this document will be permanently removed.",
-    assignProjectCta = "Project",
-    standaloneOption = "Standalone (No Project)",
-    createProjectCta = "New Project",
-    createProjectTitle = "New project",
-    editProjectTitle = "Edit project",
-    projectNameLabel = "Project name",
-    projectDescLabel = "Short description (optional)",
-    emptyProjectsTitle = "No projects yet",
-    emptyProjectsBody = "Create a project to group recordings and document mind maps together, or keep recording standalone from the Meetings tab.",
-    projectNotFoundTitle = "Project not found",
-    projectNotFoundBody = "This project may have been deleted.",
-    deleteProjectDialogTitle = "Delete project?",
-    deleteProjectDialogBody = "The project folder is removed, while its recordings and documents remain safe as standalone items.",
-    recordInProjectCta = "Record in Project",
-    projectMeetingsEmptyTitle = "No recordings in this project",
-    projectMeetingsEmptyBody = "Start a new recording or import audio directly into this project.",
-    projectMeetingsCount = { c -> if (c == 1) "1 meeting" else "$c meetings" },
-    projectDocumentsCount = { c -> if (c == 1) "1 document" else "$c documents" }
-)
+    override val navMeetings = "Meetings"
+    override val navDocuments = "Documents"
+    override val navProjects = "Projects"
+    override val uploadDocumentCta = "Upload SOP / PDF"
+    override val pasteTextShortCta = "Paste Text"
+    override val importShortCta = "Import"
+    override val analyzingDocumentLabel = "Breaking down document & building mind map..."
+    override val emptyDocumentsTitle = "No document breakdowns yet"
+    override val emptyDocumentsBody = "Upload an SOP or business flow (PDF, DOCX, TXT, MD), or paste text to break it into workflow steps and an interactive brainstorming mind map."
+    override val documentNotFoundTitle = "Document not found"
+    override val documentNotFoundBody = "This document breakdown may have been deleted."
+    override val documentAnalysisFailedTitle = "Document analysis failed"
+    override val docStatusAnalyzing = "Analyzing"
+    override val mindMapBranchesCount: (count: Int) -> String = { c -> "$c branches" }
+    override val tabMindMap = "Mind Map"
+    override val tabWorkflowSop = "Workflow & SOP"
+    override val tabBrainstorm = "Brainstorming"
+    override val mindMapCanvasMode = "Visual Canvas"
+    override val mindMapOutlineMode = "Interactive Tree"
+    override val mindMapCanvasHint = "Drag to pan, pinch or use the +/- buttons to zoom the mind map."
+    override val mindMapZoomIn = "Zoom in mind map"
+    override val mindMapZoomOut = "Zoom out mind map"
+    override val mindMapResetView = "Reset mind map view"
+    override val addNodeShortCta = "Add Idea"
+    override val addBrainstormNodeTitle = "Add brainstorming node"
+    override val mindMapNodeLabel = "Branch or idea title"
+    override val mindMapNodeNote = "Short note (optional)"
+    override val workflowStepsTitle = "Workflow & SOP Steps"
+    override val brainstormPromptsTitle = "Brainstorming Questions & Ideas"
+    override val addToMindMapCta = "Add to Mind Map"
+    override val addedToMindMapSnackbar = "Idea added to Mind Map."
+    override val pasteDocumentDialogTitle = "Paste SOP / document text"
+    override val documentTitleLabel = "Document title"
+    override val documentTitleHint = "Example: Client Onboarding SOP"
+    override val documentBodyLabel = "Document or workflow content"
+    override val documentBodyHint = "Paste your SOP or process notes here..."
+    override val analyzeDocumentCta = "Build Mind Map"
+    override val deleteDocumentCta = "Delete Document"
+    override val deleteDocumentDialogTitle = "Delete document breakdown?"
+    override val deleteDocumentDialogBody = "The SOP breakdown and mind map for this document will be permanently removed."
+    override val assignProjectCta = "Project"
+    override val standaloneOption = "Standalone (No Project)"
+    override val createProjectCta = "New Project"
+    override val createProjectTitle = "New project"
+    override val editProjectTitle = "Edit project"
+    override val projectNameLabel = "Project name"
+    override val projectDescLabel = "Short description (optional)"
+    override val emptyProjectsTitle = "No projects yet"
+    override val emptyProjectsBody = "Create a project to group recordings and document mind maps together, or keep recording standalone from the Meetings tab."
+    override val projectNotFoundTitle = "Project not found"
+    override val projectNotFoundBody = "This project may have been deleted."
+    override val deleteProjectDialogTitle = "Delete project?"
+    override val deleteProjectDialogBody = "The project folder is removed, while its recordings and documents remain safe as standalone items."
+    override val recordInProjectCta = "Record in Project"
+    override val projectMeetingsEmptyTitle = "No recordings in this project"
+    override val projectMeetingsEmptyBody = "Start a new recording or import audio directly into this project."
+    override val projectMeetingsCount: (count: Int) -> String = { c -> if (c == 1) "1 meeting" else "$c meetings" }
+    override val projectDocumentsCount: (count: Int) -> String = { c -> if (c == 1) "1 document" else "$c documents" }
+}
 
 fun stringsFor(language: AppLanguage): AppStrings =
     if (language == AppLanguage.EN) EnglishStrings else IndonesianStrings
 
-val LocalAppStrings = staticCompositionLocalOf { IndonesianStrings }
+val LocalAppStrings = staticCompositionLocalOf<AppStrings> { IndonesianStrings }
