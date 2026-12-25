@@ -99,13 +99,19 @@ data class MermaidFlowGraph(
 // Pure Kotlin parser for Mermaid flowchart TD / LR syntax (including multi-role subgraphs, diamonds, and labeled edges).
 object MermaidFlowchartParser {
 
-    private val subgraphWithBracketRegex = Regex("""^subgraph\s+([A-Za-z0-9_-]+)\s*\["?([^"\]]+)"?]\s*$""", RegexOption.IGNORE_CASE)
+    private val subgraphWithBracketRegex = Regex("""^subgraph\s+([A-Za-z0-9_-]+)\s*\["?([^"\]]+)"?\]\s*$""", RegexOption.IGNORE_CASE)
     private val subgraphSimpleRegex = Regex("""^subgraph\s+"?([^"]+)"?\s*$""", RegexOption.IGNORE_CASE)
 
     // Matches edge connectors: -->, -.->, ==>, -->|label|, -- label -->, -. label .->
     private val edgeRegex = Regex(
         """(-->\s*\|([^|]+)\||-\.->\s*\|([^|]+)\||--\s+([^->]+?)\s+-->|-\.\s+([^.-]+?)\s+\.->|-\.->|-->|==>)"""
     )
+
+    // Android ICU-safe precompiled node token regexes (all literal braces and brackets escaped).
+    private val diamondNodeRegex = Regex("""^([A-Za-z0-9_-]+)\s*\{\{?\s*"?([^"\{\}]+?)"?\s*\}\}?$""")
+    private val roundedNodeRegex = Regex("""^([A-Za-z0-9_-]+)\s*\(\[?\(?\s*"?([^"()\[\]]+?)"?\s*\)?\]?\)$""")
+    private val rectNodeRegex = Regex("""^([A-Za-z0-9_-]+)\s*\[\s*"?([^"\[\]]+?)"?\s*\]$""")
+    private val plainNodeIdRegex = Regex("""^([A-Za-z0-9_-]+)$""")
 
     fun fallbackFromSteps(title: String, steps: List<String>): String {
         val cleaned = steps.map { it.trim() }.filter { it.isNotEmpty() }
@@ -273,19 +279,19 @@ object MermaidFlowchartParser {
         if (token.isEmpty()) return null
 
         // Diamond: ID{"Label"} or ID{Label}
-        Regex("""^([A-Za-z0-9_-]+)\s*\{\{?\s*"?([^"{}]+?)"?\s*}}?$""").matchEntire(token)?.let { m ->
+        diamondNodeRegex.matchEntire(token)?.let { m ->
             return Triple(m.groupValues[1], m.groupValues[2].trim(), MermaidNodeShape.DIAMOND)
         }
         // Stadium / Rounded: ID(["Label"]) or ID("Label") or ID((Label))
-        Regex("""^([A-Za-z0-9_-]+)\s*\(\[?\(?\s*"?([^"()\[\]]+?)"?\s*\)?]?\)$""").matchEntire(token)?.let { m ->
+        roundedNodeRegex.matchEntire(token)?.let { m ->
             return Triple(m.groupValues[1], m.groupValues[2].trim(), MermaidNodeShape.ROUNDED)
         }
         // Rectangle: ID["Label"] or ID[Label]
-        Regex("""^([A-Za-z0-9_-]+)\s*\[\s*"?([^"\[\]]+?)"?\s*]$""").matchEntire(token)?.let { m ->
+        rectNodeRegex.matchEntire(token)?.let { m ->
             return Triple(m.groupValues[1], m.groupValues[2].trim(), MermaidNodeShape.RECT)
         }
         // Plain reference ID
-        Regex("""^([A-Za-z0-9_-]+)$""").matchEntire(token)?.let { m ->
+        plainNodeIdRegex.matchEntire(token)?.let { m ->
             return Triple(m.groupValues[1], null, null)
         }
         return null

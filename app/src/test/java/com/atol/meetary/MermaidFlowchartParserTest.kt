@@ -55,4 +55,21 @@ class MermaidFlowchartParserTest {
         assertEquals(3, parsed.nodes.size)
         assertEquals(2, parsed.edges.size)
     }
+
+    @Test
+    fun allMermaidRegexPatterns_escapeBracesAndBracketsForAndroidIcu() {
+        val fields = MermaidFlowchartParser::class.java.declaredFields
+            .filter { it.type == Regex::class.java }
+        assertTrue(fields.size >= 6)
+        fields.forEach { field ->
+            field.isAccessible = true
+            val pattern = (field.get(MermaidFlowchartParser) as Regex).pattern
+            // Android ICU rejects unescaped literal '}' outside numeric quantifiers like {1,6}.
+            val unescapedCloseBrace = Regex("""(?<!\\)(?<!\d)(?<!,\d)(?<!,)\}""")
+            assertTrue(
+                "Pattern '${field.name}' has unescaped '}' unsafe on Android ICU: $pattern",
+                !unescapedCloseBrace.containsMatchIn(pattern)
+            )
+        }
+    }
 }

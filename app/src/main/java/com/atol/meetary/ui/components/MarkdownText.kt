@@ -222,7 +222,7 @@ object MarkdownParser {
                     .replace(Regex("""^\s*#{1,6}\s+"""), "")
                     .replace(Regex("""^\s*>\s?"""), "")
                     .replace(Regex("""^\s*[*+]\s+"""), "- ")
-                    .replace(Regex("""\[([^]]+)]\(([^)]+)\)"""), "$1")
+                    .replace(Regex("""\[([^\]]+)\]\(([^)]+)\)"""), "$1")
                     .replace(Regex("""\*\*\*(.+?)\*\*\*"""), "$1")
                     .replace(Regex("""\*\*(.+?)\*\*"""), "$1")
                     .replace(Regex("""__(.+?)__"""), "$1")
