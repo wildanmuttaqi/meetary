@@ -537,7 +537,7 @@ fun HomeScreen(
                                                     )
                                                 )
                                             },
-                                            enabled = !state.isImportingAudio,
+                                            enabled = !state.isAnalyzingDocument,
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(vertical = 12.dp),
@@ -556,7 +556,7 @@ fun HomeScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { showPasteDocDialog = true },
-                                            enabled = !state.isImportingAudio,
+                                            enabled = !state.isAnalyzingDocument,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             border = BorderStroke(1.dp, colors.rule)
@@ -574,7 +574,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (state.isImportingAudio) {
+                            if (state.isAnalyzingDocument) {
                                 item(key = "doc_loading") {
                                     EditorialLoadingState(message = strings.analyzingDocumentLabel)
                                 }

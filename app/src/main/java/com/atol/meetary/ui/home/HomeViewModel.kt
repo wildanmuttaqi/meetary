@@ -31,6 +31,7 @@ data class HomeUiState(
     val openTasksCount: Int = 0,
     val hasApiKey: Boolean = false,
     val isImportingAudio: Boolean = false,
+    val isAnalyzingDocument: Boolean = false,
     val recordingState: RecordingSessionState = RecordingSessionState(),
     val themePreference: ThemePreference = ThemePreference.SYSTEM
 )
@@ -46,12 +47,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
     private val selectedTag = MutableStateFlow("")
-    private val isImporting = MutableStateFlow(false)
+    private val isImportingAudio = MutableStateFlow(false)
+    private val isAnalyzingDocument = MutableStateFlow(false)
     private val eventsChannel = Channel<HomeNavEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
-    private val filterFlow = combine(searchQuery, selectedTag, isImporting) { q, tag, importing ->
-        Triple(q, tag, importing)
+    private val filterFlow = combine(
+        searchQuery,
+        selectedTag,
+        isImportingAudio,
+        isAnalyzingDocument
+    ) { q, tag, importingAudio, analyzingDoc ->
+        HomeFilterSnapshot(q, tag, importingAudio, analyzingDoc)
     }
 
     private val metaFlow = combine(
@@ -76,10 +83,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         workspaceDataFlow,
         filterFlow,
         metaFlow
-    ) { (meetings, docs, projects), (query, tag, importing), meta ->
-        val normalized = query.trim().lowercase()
+    ) { (meetings, docs, projects), filter, meta ->
+        val normalized = filter.query.trim().lowercase()
         val filtered = meetings.filter { item ->
-            val tagMatch = tag.isEmpty() || item.meeting.projectTag.equals(tag, ignoreCase = true)
+            val tagMatch = filter.selectedTag.isEmpty() || item.meeting.projectTag.equals(filter.selectedTag, ignoreCase = true)
             val queryMatch = normalized.isEmpty() ||
                 item.meeting.title.lowercase().contains(normalized) ||
                 item.meeting.overview.lowercase().contains(normalized) ||
@@ -94,11 +101,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             documents = docs,
             projects = projects,
             projectTags = meta.projectTags,
-            selectedTag = tag,
-            searchQuery = query,
+            selectedTag = filter.selectedTag,
+            searchQuery = filter.query,
             openTasksCount = meta.openTasksCount,
             hasApiKey = meta.hasApiKey,
-            isImportingAudio = importing,
+            isImportingAudio = filter.isImportingAudio,
+            isAnalyzingDocument = filter.isAnalyzingDocument,
             recordingState = meta.recordingState,
             themePreference = meta.themePreference
         )
@@ -122,9 +130,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun importAudioFile(uri: Uri) {
-        if (isImporting.value) return
+        if (isImportingAudio.value) return
         viewModelScope.launch {
-            isImporting.value = true
+            isImportingAudio.value = true
             runCatching {
                 container.repository.importExternalAudio(
                     uri = uri,
@@ -137,14 +145,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     HomeNavEvent.ShowMessage(error.localizedMessage ?: "Audio import failed")
                 )
             }
-            isImporting.value = false
+            isImportingAudio.value = false
         }
     }
 
     fun breakdownDocumentUri(uri: Uri) {
-        if (isImporting.value) return
+        if (isAnalyzingDocument.value) return
         viewModelScope.launch {
-            isImporting.value = true
+            isAnalyzingDocument.value = true
             runCatching {
                 container.repository.breakdownDocumentFromUri(uri = uri, projectId = null)
             }.onSuccess { docId ->
@@ -154,14 +162,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     HomeNavEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed")
                 )
             }
-            isImporting.value = false
+            isAnalyzingDocument.value = false
         }
     }
 
     fun breakdownPastedDocument(title: String, rawText: String) {
-        if (isImporting.value || rawText.isBlank()) return
+        if (isAnalyzingDocument.value || rawText.isBlank()) return
         viewModelScope.launch {
-            isImporting.value = true
+            isAnalyzingDocument.value = true
             runCatching {
                 container.repository.breakdownPastedDocument(title, rawText, projectId = null)
             }.onSuccess { docId ->
@@ -171,7 +179,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     HomeNavEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed")
                 )
             }
-            isImporting.value = false
+            isAnalyzingDocument.value = false
         }
     }
 
@@ -189,6 +197,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             container.settingsStore.setThemePreference(next)
         }
     }
+
+    private data class HomeFilterSnapshot(
+        val query: String,
+        val selectedTag: String,
+        val isImportingAudio: Boolean,
+        val isAnalyzingDocument: Boolean
+    )
 
     private data class HomeMetaSnapshot(
         val projectTags: List<String>,

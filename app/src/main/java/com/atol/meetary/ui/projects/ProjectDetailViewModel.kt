@@ -24,7 +24,8 @@ sealed interface ProjectDetailUiState {
         val project: ProjectEntity,
         val meetings: List<MeetingListItem>,
         val documents: List<DocumentBreakdownEntity>,
-        val isImporting: Boolean
+        val isImportingAudio: Boolean,
+        val isAnalyzingDocument: Boolean
     ) : ProjectDetailUiState
 }
 
@@ -40,7 +41,8 @@ class ProjectDetailViewModel(
     private val container: AppContainer
 ) : ViewModel() {
 
-    private val isImporting = MutableStateFlow(false)
+    private val isImportingAudio = MutableStateFlow(false)
+    private val isAnalyzingDocument = MutableStateFlow(false)
     private val eventsChannel = Channel<ProjectDetailEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
@@ -48,12 +50,13 @@ class ProjectDetailViewModel(
         container.repository.observeProject(projectId),
         container.repository.observeMeetingsForProject(projectId),
         container.repository.observeDocumentBreakdownsForProject(projectId),
-        isImporting
-    ) { project, meetings, documents, importing ->
+        isImportingAudio,
+        isAnalyzingDocument
+    ) { project, meetings, documents, importingAudio, analyzingDoc ->
         if (project == null) {
             ProjectDetailUiState.NotFound
         } else {
-            ProjectDetailUiState.Ready(project, meetings, documents, importing)
+            ProjectDetailUiState.Ready(project, meetings, documents, importingAudio, analyzingDoc)
         }
     }.stateIn(
         scope = viewModelScope,
@@ -75,9 +78,9 @@ class ProjectDetailViewModel(
     }
 
     fun importAudioIntoProject(uri: Uri) {
-        if (isImporting.value) return
+        if (isImportingAudio.value) return
         viewModelScope.launch {
-            isImporting.value = true
+            isImportingAudio.value = true
             runCatching {
                 container.repository.importExternalAudio(uri = uri, projectId = projectId)
             }.onSuccess { meetingId ->
@@ -85,14 +88,14 @@ class ProjectDetailViewModel(
             }.onFailure { err ->
                 eventsChannel.send(ProjectDetailEvent.ShowMessage(err.localizedMessage ?: "Audio import failed"))
             }
-            isImporting.value = false
+            isImportingAudio.value = false
         }
     }
 
     fun breakdownDocumentUri(uri: Uri) {
-        if (isImporting.value) return
+        if (isAnalyzingDocument.value) return
         viewModelScope.launch {
-            isImporting.value = true
+            isAnalyzingDocument.value = true
             runCatching {
                 container.repository.breakdownDocumentFromUri(uri = uri, projectId = projectId)
             }.onSuccess { docId ->
@@ -100,14 +103,14 @@ class ProjectDetailViewModel(
             }.onFailure { err ->
                 eventsChannel.send(ProjectDetailEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed"))
             }
-            isImporting.value = false
+            isAnalyzingDocument.value = false
         }
     }
 
     fun breakdownPastedText(title: String, rawText: String) {
-        if (isImporting.value || rawText.isBlank()) return
+        if (isAnalyzingDocument.value || rawText.isBlank()) return
         viewModelScope.launch {
-            isImporting.value = true
+            isAnalyzingDocument.value = true
             runCatching {
                 container.repository.breakdownPastedDocument(title, rawText, projectId = projectId)
             }.onSuccess { docId ->
@@ -115,7 +118,7 @@ class ProjectDetailViewModel(
             }.onFailure { err ->
                 eventsChannel.send(ProjectDetailEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed"))
             }
-            isImporting.value = false
+            isAnalyzingDocument.value = false
         }
     }
 

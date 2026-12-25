@@ -354,10 +354,6 @@ fun ProjectDetailScreen(
                             }
                         }
 
-                        if (state.isImporting) {
-                            EditorialLoadingState(message = strings.analyzingDocumentLabel)
-                        }
-
                         ModernSegmentedTabBar(
                             tabs = listOf(
                                 "${strings.navMeetings} (${state.meetings.size})",
@@ -406,6 +402,7 @@ fun ProjectDetailScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                                            enabled = !state.isImportingAudio,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             border = BorderStroke(1.dp, colors.rule)
@@ -419,6 +416,12 @@ fun ProjectDetailScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(text = strings.importShortCta, color = colors.ink)
                                         }
+                                    }
+                                }
+
+                                if (state.isImportingAudio) {
+                                    item(key = "proj_audio_loading") {
+                                        EditorialLoadingState(message = strings.importingAudioLabel)
                                     }
                                 }
 
@@ -507,6 +510,7 @@ fun ProjectDetailScreen(
                                                     )
                                                 )
                                             },
+                                            enabled = !state.isAnalyzingDocument,
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(vertical = 12.dp),
@@ -525,6 +529,7 @@ fun ProjectDetailScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { showPasteDocDialog = true },
+                                            enabled = !state.isAnalyzingDocument,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             border = BorderStroke(1.dp, colors.rule)
@@ -538,6 +543,12 @@ fun ProjectDetailScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(text = strings.pasteTextShortCta, color = colors.ink)
                                         }
+                                    }
+                                }
+
+                                if (state.isAnalyzingDocument) {
+                                    item(key = "proj_doc_loading") {
+                                        EditorialLoadingState(message = strings.analyzingDocumentLabel)
                                     }
                                 }
 
