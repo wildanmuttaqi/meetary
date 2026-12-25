@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -34,6 +37,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,12 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +67,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -74,7 +78,11 @@ import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
-import com.atol.meetary.ui.components.NotebookRule
+import com.atol.meetary.ui.components.ModernIconBadge
+import com.atol.meetary.ui.components.ModernPillBadge
+import com.atol.meetary.ui.components.ModernSegmentedTabBar
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +147,7 @@ fun DocumentBreakdownScreen(
             onDismissRequest = { addNodeParentId = null },
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.addBrainstormNodeTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -147,6 +156,7 @@ fun DocumentBreakdownScreen(
                         onValueChange = { newNodeLabel = it },
                         label = { Text(text = strings.mindMapNodeLabel) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -155,21 +165,27 @@ fun DocumentBreakdownScreen(
                         label = { Text(text = strings.mindMapNodeNote) },
                         minLines = 2,
                         maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.addChildNode(parentId, newNodeLabel, newNodeNote)
                         newNodeLabel = ""
                         newNodeNote = ""
                         addNodeParentId = null
                     },
-                    enabled = newNodeLabel.isNotBlank()
+                    enabled = newNodeLabel.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    )
                 ) {
-                    Text(text = strings.saveLabel, color = colors.terracotta)
+                    Text(text = strings.saveLabel)
                 }
             },
             dismissButton = {
@@ -186,6 +202,7 @@ fun DocumentBreakdownScreen(
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
             textContentColor = colors.inkMuted,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.deleteDocumentDialogTitle) },
             text = { Text(text = strings.deleteDocumentDialogBody) },
             confirmButton = {
@@ -211,6 +228,7 @@ fun DocumentBreakdownScreen(
             onDismissRequest = { showAssignProjectDialog = false },
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.assignProjectCta) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -255,51 +273,48 @@ fun DocumentBreakdownScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings.detailBackLabel,
-                                tint = colors.ink
-                            )
-                        }
-                    },
-                    actions = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    Box(modifier = Modifier.padding(start = 12.dp)) {
+                        ModernTonalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.detailBackLabel,
+                            onClick = onBack
+                        )
+                    }
+                },
+                actions = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
                         if (ready != null && ready.document.status == DocumentBreakdownStatus.COMPLETED) {
-                            IconButton(
+                            ModernTonalIconButton(
+                                icon = Icons.Rounded.ContentCopy,
+                                contentDescription = strings.copySummaryCta,
                                 onClick = {
                                     val md = viewModel.formatMarkdown(ready.document)
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText(ready.document.title, md))
                                     scope.launch { snackbarHostState.showSnackbar(strings.copiedSnackbar) }
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = strings.copySummaryCta,
-                                    tint = colors.ink
-                                )
-                            }
-                            IconButton(onClick = { viewModel.shareMindMapPdf() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PictureAsPdf,
-                                    contentDescription = strings.sharePdfCta,
-                                    tint = colors.ink
-                                )
-                            }
+                            )
+                            ModernTonalIconButton(
+                                icon = Icons.Rounded.PictureAsPdf,
+                                contentDescription = strings.sharePdfCta,
+                                onClick = { viewModel.shareMindMapPdf() },
+                                tint = colors.terracotta,
+                                containerColor = colors.accentSoft
+                            )
                         }
                         if (ready != null) {
                             Box {
-                                IconButton(onClick = { showOverflow = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = strings.moreActionsLabel,
-                                        tint = colors.ink
-                                    )
-                                }
+                                ModernTonalIconButton(
+                                    icon = Icons.Rounded.MoreVert,
+                                    contentDescription = strings.moreActionsLabel,
+                                    onClick = { showOverflow = true }
+                                )
                                 DropdownMenu(
                                     expanded = showOverflow,
                                     onDismissRequest = { showOverflow = false },
@@ -336,14 +351,13 @@ fun DocumentBreakdownScreen(
                                 }
                             }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
-                    )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
                 )
-                NotebookRule()
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -366,6 +380,7 @@ fun DocumentBreakdownScreen(
                         body = strings.documentNotFoundBody,
                         actionLabel = strings.returnHomeCta,
                         onAction = onBack,
+                        icon = Icons.Rounded.AccountTree,
                         modifier = Modifier.widthIn(max = 720.dp)
                     )
                 }
@@ -380,37 +395,44 @@ fun DocumentBreakdownScreen(
                             .fillMaxSize()
                             .widthIn(max = 720.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                        ModernSurfaceCard(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            cornerRadius = 20.dp,
+                            contentPadding = PaddingValues(18.dp)
                         ) {
-                            Text(
-                                text = listOf(doc.sourceFileName, doc.modelUsed)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString("  |  "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.inkMuted
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = doc.title,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = colors.ink,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            if (linkedProject != null) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    color = colors.sheetTinted,
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ModernIconBadge(
+                                    icon = Icons.Rounded.AccountTree,
+                                    tint = colors.slateInk,
+                                    containerColor = colors.slateSoft,
+                                    size = 44.dp,
+                                    iconSize = 22.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = linkedProject.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.slateInk,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        text = doc.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = colors.ink,
+                                        modifier = Modifier.semantics { heading() }
                                     )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (linkedProject != null) {
+                                            ModernPillBadge(
+                                                text = linkedProject.name,
+                                                textColor = colors.slateInk,
+                                                containerColor = colors.slateSoft
+                                            )
+                                        }
+                                        if (doc.sourceFileName.isNotBlank()) {
+                                            ModernPillBadge(
+                                                text = doc.sourceFileName,
+                                                textColor = colors.inkMuted,
+                                                containerColor = colors.sheetTinted
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -421,7 +443,7 @@ fun DocumentBreakdownScreen(
                             }
 
                             DocumentBreakdownStatus.FAILED -> {
-                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     EditorialAlertBanner(
                                         title = strings.documentAnalysisFailedTitle,
                                         body = doc.errorMessage ?: strings.documentAnalysisFailedTitle,
@@ -433,25 +455,12 @@ fun DocumentBreakdownScreen(
                             }
 
                             DocumentBreakdownStatus.COMPLETED -> {
-                                PrimaryTabRow(
-                                    selectedTabIndex = selectedTab,
-                                    containerColor = colors.paper,
-                                    contentColor = colors.ink,
-                                    divider = { NotebookRule() }
-                                ) {
-                                    tabs.forEachIndexed { idx, label ->
-                                        Tab(
-                                            selected = selectedTab == idx,
-                                            onClick = { selectedTab = idx },
-                                            text = {
-                                                Text(
-                                                    text = label,
-                                                    color = if (selectedTab == idx) colors.terracotta else colors.inkMuted
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
+                                ModernSegmentedTabBar(
+                                    tabs = tabs,
+                                    selectedIndex = selectedTab,
+                                    onSelect = { selectedTab = it },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
 
                                 when (selectedTab) {
                                     0 -> {
@@ -459,7 +468,7 @@ fun DocumentBreakdownScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .navigationBarsPadding(),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             item(key = "mindmap_mode_bar") {
@@ -473,7 +482,7 @@ fun DocumentBreakdownScreen(
                                                             selected = useVisualCanvas,
                                                             onClick = { useVisualCanvas = true },
                                                             label = { Text(strings.mindMapCanvasMode) },
-                                                            shape = RoundedCornerShape(8.dp),
+                                                            shape = RoundedCornerShape(10.dp),
                                                             colors = FilterChipDefaults.filterChipColors(
                                                                 containerColor = colors.sheet,
                                                                 labelColor = colors.ink,
@@ -485,7 +494,7 @@ fun DocumentBreakdownScreen(
                                                             selected = !useVisualCanvas,
                                                             onClick = { useVisualCanvas = false },
                                                             label = { Text(strings.mindMapOutlineMode) },
-                                                            shape = RoundedCornerShape(8.dp),
+                                                            shape = RoundedCornerShape(10.dp),
                                                             colors = FilterChipDefaults.filterChipColors(
                                                                 containerColor = colors.sheet,
                                                                 labelColor = colors.ink,
@@ -494,15 +503,28 @@ fun DocumentBreakdownScreen(
                                                             )
                                                         )
                                                     }
-                                                    TextButton(onClick = { addNodeParentId = doc.mindMapRoot.id }) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Add,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp),
-                                                            tint = colors.terracotta
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text(strings.addNodeShortCta, color = colors.terracotta)
+                                                    Surface(
+                                                        onClick = { addNodeParentId = doc.mindMapRoot.id },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = colors.accentSoft
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Add,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(16.dp),
+                                                                tint = colors.terracotta
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text(
+                                                                text = strings.addNodeShortCta,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = colors.terracotta
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -515,7 +537,8 @@ fun DocumentBreakdownScreen(
                                                     Text(
                                                         text = strings.mindMapCanvasHint,
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = colors.inkMuted
+                                                        color = colors.inkMuted,
+                                                        modifier = Modifier.padding(horizontal = 4.dp)
                                                     )
                                                 }
                                             } else {
@@ -536,60 +559,69 @@ fun DocumentBreakdownScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .navigationBarsPadding(),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             if (doc.documentSummary.isNotBlank()) {
                                                 item(key = "doc_summary") {
-                                                    Text(
-                                                        text = strings.overviewSectionTitle,
-                                                        style = MaterialTheme.typography.headlineSmall,
-                                                        color = colors.ink,
-                                                        modifier = Modifier.semantics { heading() }
-                                                    )
-                                                    Spacer(modifier = Modifier.height(8.dp))
-                                                    Text(
-                                                        text = doc.documentSummary,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        color = colors.ink
-                                                    )
-                                                    Spacer(modifier = Modifier.height(18.dp))
-                                                    NotebookRule()
-                                                    Spacer(modifier = Modifier.height(18.dp))
+                                                    ModernSurfaceCard {
+                                                        Text(
+                                                            text = strings.overviewSectionTitle,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            color = colors.ink,
+                                                            modifier = Modifier.semantics { heading() }
+                                                        )
+                                                        Spacer(modifier = Modifier.height(8.dp))
+                                                        Text(
+                                                            text = doc.documentSummary,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = colors.inkMuted
+                                                        )
+                                                    }
                                                 }
                                             }
 
                                             item(key = "workflow_hdr") {
                                                 Text(
                                                     text = strings.workflowStepsTitle,
-                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    style = MaterialTheme.typography.titleMedium,
                                                     color = colors.ink,
                                                     modifier = Modifier
-                                                        .padding(bottom = 10.dp)
+                                                        .padding(top = 4.dp, start = 4.dp)
                                                         .semantics { heading() }
                                                 )
                                             }
 
                                             itemsIndexed(doc.processSteps, key = { i, _ -> "step_$i" }) { idx, step ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 8.dp),
-                                                    verticalAlignment = Alignment.Top
+                                                ModernSurfaceCard(
+                                                    cornerRadius = 14.dp,
+                                                    contentPadding = PaddingValues(14.dp)
                                                 ) {
-                                                    Text(
-                                                        text = "%02d".format(idx + 1),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = colors.terracotta,
-                                                        modifier = Modifier.padding(top = 3.dp, end = 12.dp)
-                                                    )
-                                                    Text(
-                                                        text = step,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = colors.ink,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
+                                                    Row(verticalAlignment = Alignment.Top) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(28.dp)
+                                                                .clip(CircleShape)
+                                                                .background(colors.accentSoft),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = "%02d".format(idx + 1),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = colors.terracotta
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.width(12.dp))
+                                                        Text(
+                                                            text = step,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = colors.ink,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .padding(top = 3.dp)
+                                                        )
+                                                    }
                                                 }
-                                                NotebookRule()
                                             }
                                         }
                                     }
@@ -599,50 +631,64 @@ fun DocumentBreakdownScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .navigationBarsPadding(),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             item(key = "brainstorm_hdr") {
                                                 Text(
                                                     text = strings.brainstormPromptsTitle,
-                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    style = MaterialTheme.typography.titleMedium,
                                                     color = colors.ink,
-                                                    modifier = Modifier.semantics { heading() }
+                                                    modifier = Modifier
+                                                        .padding(start = 4.dp)
+                                                        .semantics { heading() }
                                                 )
                                             }
                                             itemsIndexed(doc.brainstormPrompts, key = { i, _ -> "bp_$i" }) { idx, prompt ->
-                                                Surface(
-                                                    color = colors.sheet,
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, colors.rule),
-                                                    modifier = Modifier.fillMaxWidth()
+                                                ModernSurfaceCard(
+                                                    cornerRadius = 14.dp,
+                                                    contentPadding = PaddingValues(16.dp)
                                                 ) {
-                                                    Column(modifier = Modifier.padding(14.dp)) {
-                                                        Row(verticalAlignment = Alignment.Top) {
+                                                    Row(verticalAlignment = Alignment.Top) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(26.dp)
+                                                                .clip(CircleShape)
+                                                                .background(colors.slateSoft),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
                                                             Text(
                                                                 text = "%02d".format(idx + 1),
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = colors.slateInk,
-                                                                modifier = Modifier.padding(top = 2.dp, end = 10.dp)
-                                                            )
-                                                            Text(
-                                                                text = prompt,
-                                                                style = MaterialTheme.typography.bodyMedium,
-                                                                color = colors.ink,
-                                                                modifier = Modifier.weight(1f)
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = colors.slateInk
                                                             )
                                                         }
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.End
-                                                        ) {
-                                                            TextButton(
-                                                                onClick = {
-                                                                    viewModel.addChildNode(doc.mindMapRoot.id, prompt.take(64), prompt)
-                                                                    scope.launch {
-                                                                        snackbarHostState.showSnackbar(strings.addedToMindMapSnackbar)
-                                                                    }
+                                                        Spacer(modifier = Modifier.width(10.dp))
+                                                        Text(
+                                                            text = prompt,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = colors.ink,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.End
+                                                    ) {
+                                                        Surface(
+                                                            onClick = {
+                                                                viewModel.addChildNode(doc.mindMapRoot.id, prompt.take(64), prompt)
+                                                                scope.launch {
+                                                                    snackbarHostState.showSnackbar(strings.addedToMindMapSnackbar)
                                                                 }
+                                                            },
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = colors.accentSoft
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
                                                             ) {
                                                                 Icon(
                                                                     imageVector = Icons.Rounded.Add,
@@ -651,7 +697,11 @@ fun DocumentBreakdownScreen(
                                                                     tint = colors.terracotta
                                                                 )
                                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                                Text(strings.addToMindMapCta, color = colors.terracotta)
+                                                                Text(
+                                                                    text = strings.addToMindMapCta,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.terracotta
+                                                                )
                                                             }
                                                         }
                                                     }
@@ -680,13 +730,13 @@ private fun MindMapOutlineTree(
     val strings = LocalAppStrings.current
     val isCollapsed = collapsedMap[node.id] == true
     val hasChildren = node.children.isNotEmpty()
-    val startPad = (depth * 16).coerceAtMost(48).dp
+    val startPad = (depth * 14).coerceAtMost(42).dp
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
-            color = if (depth == 0) colors.sheetTinted else colors.sheet,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, if (depth == 0) colors.terracotta.copy(alpha = 0.5f) else colors.rule),
+            color = if (depth == 0) colors.heroSurface else colors.sheet,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, if (depth == 0) colors.terracotta else colors.rule),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = startPad, top = 4.dp, bottom = 4.dp)
@@ -695,30 +745,30 @@ private fun MindMapOutlineTree(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = hasChildren) { collapsedMap[node.id] = !isCollapsed }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (hasChildren) {
                     Icon(
                         imageVector = if (isCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
                         contentDescription = null,
-                        tint = colors.slateInk,
+                        tint = if (depth == 0) colors.onHeroSurface else colors.slateInk,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = node.label,
                         style = if (depth <= 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                        color = colors.ink
+                        color = if (depth == 0) colors.onHeroSurface else colors.ink
                     )
                     if (node.note.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = node.note,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkMuted
+                            color = if (depth == 0) colors.onHeroMuted else colors.inkMuted
                         )
                     }
                 }

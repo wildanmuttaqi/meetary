@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,10 +29,12 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
@@ -43,15 +46,11 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -74,8 +73,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,7 +89,10 @@ import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
 import com.atol.meetary.ui.components.MeetaryMastheadTitle
-import com.atol.meetary.ui.components.NotebookRule
+import com.atol.meetary.ui.components.ModernIconBadge
+import com.atol.meetary.ui.components.ModernPillBadge
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.projects.DocumentBreakdownRow
 import com.atol.meetary.ui.projects.PasteDocumentDialog
@@ -152,6 +157,7 @@ fun HomeScreen(
             onDismissRequest = { showCreateProjectDialog = false },
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.createProjectTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -161,6 +167,7 @@ fun HomeScreen(
                         label = { Text(strings.projectNameLabel) },
                         placeholder = { Text(strings.projectTagHint) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -169,21 +176,27 @@ fun HomeScreen(
                         label = { Text(strings.projectDescLabel) },
                         minLines = 2,
                         maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.createProject(projectNameDraft, projectDescDraft)
                         projectNameDraft = ""
                         projectDescDraft = ""
                         showCreateProjectDialog = false
                     },
-                    enabled = projectNameDraft.isNotBlank()
+                    enabled = projectNameDraft.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    )
                 ) {
-                    Text(strings.saveLabel, color = colors.terracotta)
+                    Text(strings.saveLabel)
                 }
             },
             dismissButton = {
@@ -218,137 +231,58 @@ fun HomeScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { MeetaryMastheadTitle() },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
-                    ),
-                    actions = {
-                        IconButton(onClick = onOpenTasks) {
-                            BadgedBox(
-                                badge = {
-                                    if (state.openTasksCount > 0) {
-                                        Badge(
-                                            containerColor = colors.terracotta,
-                                            contentColor = colors.onTerracotta
-                                        ) {
-                                            Text(text = state.openTasksCount.coerceAtMost(99).toString())
-                                        }
+            TopAppBar(
+                title = { MeetaryMastheadTitle() },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
+                ),
+                actions = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (state.openTasksCount > 0) {
+                                    Badge(
+                                        containerColor = colors.terracotta,
+                                        contentColor = colors.onTerracotta
+                                    ) {
+                                        Text(text = state.openTasksCount.coerceAtMost(99).toString())
                                     }
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Checklist,
-                                    contentDescription = strings.openTasksLabel,
-                                    tint = colors.ink
-                                )
                             }
-                        }
-                        if (activeTab == 0) {
-                            IconButton(
-                                onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                                enabled = !state.isImportingAudio
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AudioFile,
-                                    contentDescription = strings.importAudioCta,
-                                    tint = colors.ink
-                                )
-                            }
-                        }
-                        IconButton(onClick = { viewModel.toggleLightDark(colors.isDark) }) {
-                            Icon(
-                                imageVector = if (colors.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = strings.toggleThemeLabel,
-                                tint = colors.ink
+                        ) {
+                            ModernTonalIconButton(
+                                icon = Icons.Rounded.Checklist,
+                                contentDescription = strings.openTasksLabel,
+                                onClick = onOpenTasks
                             )
                         }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = strings.settingsLabel,
-                                tint = colors.ink
-                            )
-                        }
+                        ModernTonalIconButton(
+                            icon = if (colors.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = strings.toggleThemeLabel,
+                            onClick = { viewModel.toggleLightDark(colors.isDark) }
+                        )
+                        ModernTonalIconButton(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = strings.settingsLabel,
+                            onClick = onOpenSettings
+                        )
                     }
-                )
-                NotebookRule()
-            }
+                }
+            )
         },
         bottomBar = {
-            Column {
-                NotebookRule()
-                NavigationBar(
-                    containerColor = colors.sheet,
-                    contentColor = colors.ink
-                ) {
-                    NavigationBarItem(
-                        selected = activeTab == 0,
-                        onClick = { activeTab = 0 },
-                        icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
-                        label = { Text(strings.navMeetings) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.terracotta,
-                            selectedTextColor = colors.terracotta,
-                            indicatorColor = colors.sheetTinted,
-                            unselectedIconColor = colors.inkMuted,
-                            unselectedTextColor = colors.inkMuted
-                        )
-                    )
-                    NavigationBarItem(
-                        selected = activeTab == 1,
-                        onClick = { activeTab = 1 },
-                        icon = { Icon(Icons.Rounded.AccountTree, contentDescription = null) },
-                        label = { Text(strings.navDocuments) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.terracotta,
-                            selectedTextColor = colors.terracotta,
-                            indicatorColor = colors.sheetTinted,
-                            unselectedIconColor = colors.inkMuted,
-                            unselectedTextColor = colors.inkMuted
-                        )
-                    )
-                    NavigationBarItem(
-                        selected = activeTab == 2,
-                        onClick = { activeTab = 2 },
-                        icon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                        label = { Text(strings.navProjects) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.terracotta,
-                            selectedTextColor = colors.terracotta,
-                            indicatorColor = colors.sheetTinted,
-                            unselectedIconColor = colors.inkMuted,
-                            unselectedTextColor = colors.inkMuted
-                        )
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            when {
-                activeTab == 0 && !state.isLoading && state.meetings.isNotEmpty() && !state.recordingState.isActive -> {
-                    ExtendedFloatingActionButton(
-                        onClick = onStartRecording,
-                        shape = RoundedCornerShape(24.dp),
-                        containerColor = colors.terracotta,
-                        contentColor = colors.onTerracotta,
-                        icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
-                        text = { Text(text = strings.startRecordingCta) }
-                    )
-                }
-                activeTab == 2 && !state.isLoading -> {
-                    ExtendedFloatingActionButton(
-                        onClick = { showCreateProjectDialog = true },
-                        shape = RoundedCornerShape(24.dp),
-                        containerColor = colors.terracotta,
-                        contentColor = colors.onTerracotta,
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text(text = strings.createProjectCta) }
-                    )
-                }
-            }
+            FloatingBottomNavDock(
+                activeTab = activeTab,
+                onSelectTab = { activeTab = it },
+                meetingsLabel = strings.navMeetings,
+                documentsLabel = strings.navDocuments,
+                projectsLabel = strings.navProjects
+            )
         }
     ) { innerPadding ->
         Box(
@@ -363,23 +297,38 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(bottom = 96.dp)
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 28.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (state.isImportingAudio) {
-                            item(key = "importing_audio") {
-                                EditorialLoadingState(message = strings.importingAudioLabel)
-                            }
-                        }
-
                         if (state.recordingState.isActive) {
                             item(key = "active_recording_banner") {
                                 ActiveRecordingBanner(
                                     title = state.recordingState.meetingTitle,
                                     elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
                                     chunkIndex = state.recordingState.currentChunkIndex,
-                                    onOpen = onStartRecording,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                                    onOpen = onStartRecording
                                 )
+                            }
+                        } else if (!state.isLoading) {
+                            item(key = "studio_hero_card") {
+                                StudioCaptureHeroCard(
+                                    meetingCount = state.meetings.size,
+                                    openTasksCount = state.openTasksCount,
+                                    isImporting = state.isImportingAudio,
+                                    onStartRecording = onStartRecording,
+                                    onImportAudio = { audioPicker.launch(arrayOf("audio/*")) }
+                                )
+                            }
+                        }
+
+                        if (state.isImportingAudio) {
+                            item(key = "importing_audio") {
+                                EditorialLoadingState(message = strings.importingAudioLabel)
                             }
                         }
 
@@ -390,8 +339,7 @@ fun HomeScreen(
                                     body = strings.apiKeyMissingBody,
                                     isError = false,
                                     actionLabel = strings.configureApiKeyCta,
-                                    onAction = onOpenSettings,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                    onAction = onOpenSettings
                                 )
                             }
                         }
@@ -401,11 +349,13 @@ fun HomeScreen(
                                 OutlinedTextField(
                                     value = state.searchQuery,
                                     onValueChange = viewModel::onSearchQueryChanged,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     placeholder = {
-                                        Text(text = strings.searchPlaceholder, color = colors.inkMuted)
+                                        Text(
+                                            text = strings.searchPlaceholder,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.inkMuted
+                                        )
                                     },
                                     leadingIcon = {
                                         Icon(
@@ -426,7 +376,7 @@ fun HomeScreen(
                                         }
                                     },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = colors.sheet,
                                         unfocusedContainerColor = colors.sheet,
@@ -441,16 +391,13 @@ fun HomeScreen(
 
                         if (state.projectTags.isNotEmpty()) {
                             item(key = "project_tags_row") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item(key = "tag_all") {
                                         FilterChip(
                                             selected = state.selectedTag.isEmpty(),
                                             onClick = { viewModel.onSelectProjectTag("") },
                                             label = { Text(text = strings.allProjectsChip) },
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = colors.sheet,
                                                 labelColor = colors.ink,
@@ -464,7 +411,7 @@ fun HomeScreen(
                                             selected = state.selectedTag.equals(tag, ignoreCase = true),
                                             onClick = { viewModel.onSelectProjectTag(tag) },
                                             label = { Text(text = tag) },
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = colors.sheet,
                                                 labelColor = colors.ink,
@@ -489,10 +436,8 @@ fun HomeScreen(
                                     EditorialEmptyState(
                                         title = strings.emptyMeetingsTitle,
                                         body = strings.emptyMeetingsBody,
-                                        actionLabel = strings.startRecordingCta,
-                                        onAction = onStartRecording,
-                                        secondaryActionLabel = strings.importAudioCta,
-                                        onSecondaryAction = { audioPicker.launch(arrayOf("audio/*")) }
+                                        icon = Icons.Rounded.GraphicEq,
+                                        modifier = Modifier.padding(horizontal = 0.dp)
                                     )
                                 }
                             }
@@ -503,7 +448,9 @@ fun HomeScreen(
                                         title = strings.emptySearchTitle,
                                         body = strings.emptySearchBody,
                                         actionLabel = strings.clearSearch,
-                                        onAction = viewModel::clearFilters
+                                        onAction = viewModel::clearFilters,
+                                        icon = Icons.Rounded.Search,
+                                        modifier = Modifier.padding(horizontal = 0.dp)
                                     )
                                 }
                             }
@@ -514,7 +461,6 @@ fun HomeScreen(
                                         item = item,
                                         onClick = { onOpenMeeting(item.meeting.id) }
                                     )
-                                    NotebookRule(modifier = Modifier.padding(horizontal = 20.dp))
                                 }
                             }
                         }
@@ -526,8 +472,13 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 28.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (!state.hasApiKey && !state.isLoading) {
                             item(key = "doc_missing_key") {
@@ -542,51 +493,82 @@ fun HomeScreen(
                         }
 
                         item(key = "doc_actions_bar") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ModernSurfaceCard(
+                                cornerRadius = 20.dp,
+                                contentPadding = PaddingValues(18.dp)
                             ) {
-                                Button(
-                                    onClick = {
-                                        documentPicker.launch(
-                                            arrayOf(
-                                                "application/pdf",
-                                                "text/plain",
-                                                "text/markdown",
-                                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                            )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ModernIconBadge(
+                                        icon = Icons.Rounded.AccountTree,
+                                        tint = colors.slateInk,
+                                        containerColor = colors.slateSoft,
+                                        size = 44.dp,
+                                        iconSize = 22.dp,
+                                        cornerRadius = 12.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.navDocuments,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.ink
                                         )
-                                    },
-                                    enabled = !state.isImportingAudio,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.terracotta,
-                                        contentColor = colors.onTerracotta
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.UploadFile,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(text = strings.uploadDocumentCta)
+                                        Text(
+                                            text = strings.projectDocumentsCount(state.documents.size),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.inkMuted
+                                        )
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = { showPasteDocDialog = true },
-                                    enabled = !state.isImportingAudio,
-                                    shape = RoundedCornerShape(24.dp),
-                                    border = BorderStroke(1.dp, colors.rule)
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Description,
-                                        contentDescription = null,
-                                        tint = colors.ink,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                    Button(
+                                        onClick = {
+                                            documentPicker.launch(
+                                                arrayOf(
+                                                    "application/pdf",
+                                                    "text/plain",
+                                                    "text/markdown",
+                                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                                )
+                                            )
+                                        },
+                                        enabled = !state.isImportingAudio,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(vertical = 12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.terracotta,
+                                            contentColor = colors.onTerracotta
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.UploadFile,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showPasteDocDialog = true },
+                                        enabled = !state.isImportingAudio,
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                        border = BorderStroke(1.dp, colors.rule)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Description,
+                                            contentDescription = null,
+                                            tint = colors.ink,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                    }
                                 }
                             }
                         }
@@ -601,7 +583,9 @@ fun HomeScreen(
                             item(key = "docs_empty") {
                                 EditorialEmptyState(
                                     title = strings.emptyDocumentsTitle,
-                                    body = strings.emptyDocumentsBody
+                                    body = strings.emptyDocumentsBody,
+                                    icon = Icons.Rounded.AccountTree,
+                                    modifier = Modifier.padding(horizontal = 0.dp)
                                 )
                             }
                         } else {
@@ -611,7 +595,6 @@ fun HomeScreen(
                                     projectName = doc.projectId?.let { projectNamesById[it] },
                                     onClick = { onOpenDocument(doc.id) }
                                 )
-                                NotebookRule()
                             }
                         }
                     }
@@ -622,15 +605,80 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp)
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 28.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        item(key = "projects_header_card") {
+                            ModernSurfaceCard(
+                                cornerRadius = 20.dp,
+                                contentPadding = PaddingValues(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        ModernIconBadge(
+                                            icon = Icons.Rounded.FolderOpen,
+                                            tint = colors.slateInk,
+                                            containerColor = colors.slateSoft,
+                                            size = 44.dp,
+                                            iconSize = 22.dp,
+                                            cornerRadius = 12.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = strings.navProjects,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = colors.ink
+                                            )
+                                            Text(
+                                                text = "${state.projects.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.inkMuted
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { showCreateProjectDialog = true },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.terracotta,
+                                            contentColor = colors.onTerracotta
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                        }
+
                         if (state.projects.isEmpty() && !state.isLoading) {
                             item(key = "projects_empty") {
                                 EditorialEmptyState(
                                     title = strings.emptyProjectsTitle,
                                     body = strings.emptyProjectsBody,
                                     actionLabel = strings.createProjectCta,
-                                    onAction = { showCreateProjectDialog = true }
+                                    onAction = { showCreateProjectDialog = true },
+                                    icon = Icons.Rounded.FolderOpen,
+                                    modifier = Modifier.padding(horizontal = 0.dp)
                                 )
                             }
                         } else {
@@ -639,12 +687,224 @@ fun HomeScreen(
                                     item = proj,
                                     onClick = { onOpenProject(proj.project.id) }
                                 )
-                                NotebookRule()
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StudioCaptureHeroCard(
+    meetingCount: Int,
+    openTasksCount: Int,
+    isImporting: Boolean,
+    onStartRecording: () -> Unit,
+    onImportAudio: () -> Unit
+) {
+    val colors = MeetaryThemeTokens.colors
+    val strings = LocalAppStrings.current
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.heroSurface,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, if (colors.isDark) colors.rule else Color(0xFF252E3E)),
+        shadowElevation = if (colors.isDark) 0.dp else 4.dp
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.homeSubtitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onHeroSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.10f),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text(
+                                text = strings.projectMeetingsCount(meetingCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onHeroMuted,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (openTasksCount > 0) {
+                            Surface(
+                                color = colors.terracotta.copy(alpha = 0.24f),
+                                shape = RoundedCornerShape(20.dp)
+                            ) {
+                                Text(
+                                    text = "$openTasksCount ${strings.openTasksLabel.lowercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFC1B8),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onStartRecording,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.startRecordingCta,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                Surface(
+                    onClick = onImportAudio,
+                    enabled = !isImporting,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AudioFile,
+                            contentDescription = strings.importAudioCta,
+                            tint = colors.onHeroSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.importShortCta,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onHeroSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingBottomNavDock(
+    activeTab: Int,
+    onSelectTab: (Int) -> Unit,
+    meetingsLabel: String,
+    documentsLabel: String,
+    projectsLabel: String
+) {
+    val colors = MeetaryThemeTokens.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp),
+            color = colors.sheet,
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, colors.rule),
+            shadowElevation = if (colors.isDark) 2.dp else 8.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DockNavItem(
+                    label = meetingsLabel,
+                    icon = Icons.Rounded.Mic,
+                    selected = activeTab == 0,
+                    onClick = { onSelectTab(0) },
+                    modifier = Modifier.weight(1f)
+                )
+                DockNavItem(
+                    label = documentsLabel,
+                    icon = Icons.Rounded.AccountTree,
+                    selected = activeTab == 1,
+                    onClick = { onSelectTab(1) },
+                    modifier = Modifier.weight(1f)
+                )
+                DockNavItem(
+                    label = projectsLabel,
+                    icon = Icons.Rounded.FolderOpen,
+                    selected = activeTab == 2,
+                    onClick = { onSelectTab(2) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MeetaryThemeTokens.colors
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) colors.accentSoft else Color.Transparent
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) colors.terracotta else colors.inkMuted,
+                modifier = Modifier.size(21.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) colors.terracotta else colors.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -657,39 +917,59 @@ private fun ProjectRow(
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 16.dp)
-    ) {
-        Text(
-            text = item.project.name,
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.ink,
-            modifier = Modifier.semantics { heading() }
-        )
-        if (item.project.description.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = item.project.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+    ModernSurfaceCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ModernIconBadge(
+                icon = Icons.Rounded.FolderOpen,
+                tint = colors.slateInk,
+                containerColor = colors.slateSoft,
+                size = 44.dp,
+                iconSize = 22.dp,
+                cornerRadius = 12.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.project.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
+                )
+                if (item.project.description.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = item.project.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(20.dp)
             )
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModernPillBadge(
                 text = strings.projectMeetingsCount(item.meetingCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.slateInk
+                textColor = colors.slateInk,
+                containerColor = colors.slateSoft
             )
-            Text(
+            ModernPillBadge(
                 text = strings.projectDocumentsCount(item.documentCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkMuted
+                textColor = colors.inkMuted,
+                containerColor = colors.sheetTinted
             )
         }
     }
@@ -707,15 +987,18 @@ private fun ActiveRecordingBanner(
     val strings = LocalAppStrings.current
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = colors.sheet,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.45f))
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpen),
+        color = colors.heroSurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, colors.terracotta)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -725,7 +1008,7 @@ private fun ActiveRecordingBanner(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(12.dp)
                         .clip(CircleShape)
                         .background(colors.terracotta)
                 )
@@ -734,19 +1017,28 @@ private fun ActiveRecordingBanner(
                     Text(
                         text = title.ifBlank { strings.resumeRecordingBanner },
                         style = MaterialTheme.typography.titleSmall,
-                        color = colors.ink,
+                        color = colors.onHeroSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "$elapsed  #$chunkIndex",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.terracotta
+                        color = Color(0xFFFF8F7F)
                     )
                 }
             }
-            TextButton(onClick = onOpen) {
-                Text(text = strings.openActiveSession, color = colors.terracotta)
+            Button(
+                onClick = onOpen,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.terracotta,
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(text = strings.openActiveSession, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -759,7 +1051,7 @@ private fun MeetingArchiveRow(
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
-    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     val dateLabel = remember(item.meeting.createdAtMillis) {
         dateFormatter.format(Date(item.meeting.createdAtMillis))
     }
@@ -768,65 +1060,85 @@ private fun MeetingArchiveRow(
     }
 
     val statusChip = when (item.meeting.status) {
-        MeetingStatus.RECORDING -> Triple(strings.statusRecording, colors.terracotta, colors.errorContainer)
-        MeetingStatus.FINALIZING -> Triple(strings.statusFinalizing, colors.slateInk, colors.sheetTinted)
+        MeetingStatus.RECORDING -> Triple(strings.statusRecording, colors.terracotta, colors.accentSoft)
+        MeetingStatus.FINALIZING -> Triple(strings.statusFinalizing, colors.slateInk, colors.slateSoft)
         MeetingStatus.ATTENTION_NEEDED -> Triple(strings.statusAttention, colors.error, colors.errorContainer)
         MeetingStatus.COMPLETED -> null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp)
-    ) {
+    ModernSurfaceCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            Text(
-                text = "$dateLabel  $durationLabel",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkMuted
+            ModernIconBadge(
+                icon = Icons.Rounded.GraphicEq,
+                tint = when (item.meeting.status) {
+                    MeetingStatus.RECORDING -> colors.terracotta
+                    MeetingStatus.ATTENTION_NEEDED -> colors.error
+                    else -> colors.slateInk
+                },
+                containerColor = when (item.meeting.status) {
+                    MeetingStatus.RECORDING -> colors.accentSoft
+                    MeetingStatus.ATTENTION_NEEDED -> colors.errorContainer
+                    else -> colors.slateSoft
+                },
+                size = 42.dp,
+                iconSize = 20.dp,
+                cornerRadius = 12.dp
             )
-            if (statusChip != null) {
-                Surface(
-                    color = statusChip.third,
-                    shape = RoundedCornerShape(6.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = statusChip.first,
+                        text = "$dateLabel  ·  $durationLabel",
                         style = MaterialTheme.typography.labelSmall,
-                        color = statusChip.second,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        color = colors.inkMuted
                     )
+                    if (statusChip != null) {
+                        ModernPillBadge(
+                            text = statusChip.first,
+                            textColor = statusChip.second,
+                            containerColor = statusChip.third
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.meeting.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
+                )
             }
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .size(20.dp)
+            )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = item.meeting.title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() }
-        )
-
         if (item.meeting.overview.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = item.meeting.overview,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         } else if (!item.meeting.lastError.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = item.meeting.lastError,
                 style = MaterialTheme.typography.bodySmall,
@@ -836,38 +1148,33 @@ private fun MeetingArchiveRow(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (item.meeting.projectTag.isNotBlank()) {
-                Surface(
-                    color = colors.sheetTinted,
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
+        if (item.meeting.projectTag.isNotBlank() || item.totalChunks > 0 || item.totalActionItems > 0) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item.meeting.projectTag.isNotBlank()) {
+                    ModernPillBadge(
                         text = item.meeting.projectTag,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.slateInk,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        textColor = colors.slateInk,
+                        containerColor = colors.slateSoft
                     )
                 }
-            }
-            if (item.totalChunks > 0) {
-                Text(
-                    text = strings.chunksCountLabel(item.completedChunks, item.totalChunks),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (item.failedChunks > 0) colors.error else colors.slateInk
-                )
-            }
-            if (item.totalActionItems > 0) {
-                Text(
-                    text = strings.actionsCountLabel(item.completedActionItems, item.totalActionItems),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkMuted
-                )
+                if (item.totalChunks > 0) {
+                    ModernPillBadge(
+                        text = strings.chunksCountLabel(item.completedChunks, item.totalChunks),
+                        textColor = if (item.failedChunks > 0) colors.error else colors.inkMuted,
+                        containerColor = if (item.failedChunks > 0) colors.errorContainer else colors.sheetTinted
+                    )
+                }
+                if (item.totalActionItems > 0) {
+                    ModernPillBadge(
+                        text = strings.actionsCountLabel(item.completedActionItems, item.totalActionItems),
+                        textColor = colors.success,
+                        containerColor = colors.successContainer
+                    )
+                }
             }
         }
     }

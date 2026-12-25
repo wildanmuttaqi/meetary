@@ -3,7 +3,6 @@ package com.atol.meetary.ui.tasks
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material3.AlertDialog
@@ -34,11 +34,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,7 +57,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.OpenActionTaskItem
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
-import com.atol.meetary.ui.components.NotebookRule
+import com.atol.meetary.ui.components.ModernPillBadge
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import kotlinx.coroutines.launch
@@ -103,30 +105,27 @@ fun OpenTasksScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = strings.openTasksTitle,
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings.detailBackLabel,
-                                tint = colors.ink
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings.openTasksTitle,
+                        style = MaterialTheme.typography.headlineSmall
                     )
+                },
+                navigationIcon = {
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                        ModernTonalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.detailBackLabel,
+                            onClick = onBack
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
                 )
-                NotebookRule()
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -140,20 +139,18 @@ fun OpenTasksScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 48.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (state.projectTags.isNotEmpty()) {
                     item(key = "task_tags") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item(key = "all_tag") {
                                 FilterChip(
                                     selected = state.selectedTag.isEmpty(),
                                     onClick = { viewModel.selectTag("") },
                                     label = { Text(text = strings.allProjectsChip) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = colors.sheet,
                                         labelColor = colors.ink,
@@ -167,7 +164,7 @@ fun OpenTasksScreen(
                                     selected = state.selectedTag.equals(tag, ignoreCase = true),
                                     onClick = { viewModel.selectTag(tag) },
                                     label = { Text(text = tag) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = colors.sheet,
                                         labelColor = colors.ink,
@@ -191,7 +188,9 @@ fun OpenTasksScreen(
                         item(key = "empty") {
                             EditorialEmptyState(
                                 title = strings.openTasksEmptyTitle,
-                                body = strings.openTasksEmptyBody
+                                body = strings.openTasksEmptyBody,
+                                icon = Icons.Rounded.CheckCircleOutline,
+                                modifier = Modifier.padding(horizontal = 0.dp)
                             )
                         }
                     }
@@ -213,7 +212,6 @@ fun OpenTasksScreen(
                                 },
                                 onRemind = { reminderTarget = task }
                             )
-                            NotebookRule(modifier = Modifier.padding(horizontal = 20.dp))
                         }
                     }
                 }
@@ -234,15 +232,9 @@ private fun OpenTaskRow(
     val strings = LocalAppStrings.current
     val reminderFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
 
-    val meta = listOf(task.meetingTitle, task.actionItem.owner, task.actionItem.dueHint)
-        .filter { it.isNotBlank() }
-        .joinToString("  |  ")
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenMeeting)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ModernSurfaceCard(
+        onClick = onOpenMeeting,
+        contentPadding = PaddingValues(14.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Checkbox(
@@ -256,57 +248,100 @@ private fun OpenTaskRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(top = 10.dp)
+                    .padding(top = 8.dp)
             ) {
                 Text(
                     text = task.actionItem.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = colors.ink
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkMuted
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ModernPillBadge(
+                        text = task.meetingTitle,
+                        textColor = colors.slateInk,
+                        containerColor = colors.slateSoft
+                    )
+                    if (task.actionItem.owner.isNotBlank()) {
+                        ModernPillBadge(
+                            text = task.actionItem.owner,
+                            textColor = colors.inkMuted,
+                            containerColor = colors.sheetTinted
+                        )
+                    }
+                    if (task.actionItem.dueHint.isNotBlank()) {
+                        ModernPillBadge(
+                            text = task.actionItem.dueHint,
+                            textColor = colors.warning,
+                            containerColor = colors.warningContainer
+                        )
+                    }
+                }
                 task.actionItem.reminderAtMillis?.let { ts ->
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ModernPillBadge(
                         text = reminderFmt.format(Date(ts)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.terracotta
+                        textColor = colors.terracotta,
+                        containerColor = colors.accentSoft
                     )
                 }
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
-            modifier = Modifier.padding(start = 40.dp),
+            modifier = Modifier.padding(start = 42.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton(onClick = onRemind) {
-                Icon(
-                    imageVector = if (task.actionItem.reminderAtMillis != null) {
-                        Icons.Rounded.NotificationsActive
-                    } else {
-                        Icons.Rounded.NotificationsNone
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = colors.slateInk
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = strings.setReminderCta, color = colors.slateInk)
+            Surface(
+                onClick = onRemind,
+                shape = RoundedCornerShape(10.dp),
+                color = colors.sheetTinted
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (task.actionItem.reminderAtMillis != null) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Rounded.NotificationsNone
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = colors.slateInk
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.setReminderCta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.ink
+                    )
+                }
             }
-            TextButton(onClick = onAddToCalendar) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarMonth,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = colors.slateInk
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = strings.addToCalendarCta, color = colors.slateInk)
+            Surface(
+                onClick = onAddToCalendar,
+                shape = RoundedCornerShape(10.dp),
+                color = colors.sheetTinted
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = colors.slateInk
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.addToCalendarCta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.ink
+                    )
+                }
             }
         }
     }
@@ -326,6 +361,7 @@ fun ReminderPresetDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
         titleContentColor = colors.ink,
+        shape = RoundedCornerShape(20.dp),
         title = { Text(text = strings.reminderDialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

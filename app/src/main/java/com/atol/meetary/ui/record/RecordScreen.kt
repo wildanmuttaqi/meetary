@@ -47,10 +47,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -69,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -78,7 +77,10 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.AcousticMeter
 import com.atol.meetary.ui.components.ChunkRow
 import com.atol.meetary.ui.components.EditorialAlertBanner
-import com.atol.meetary.ui.components.NotebookRule
+import com.atol.meetary.ui.components.ModernIconBadge
+import com.atol.meetary.ui.components.ModernPillBadge
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import com.atol.meetary.ui.theme.TabularTimerStyle
@@ -131,6 +133,7 @@ fun RecordScreen(
             onDismissRequest = { showBookmarkDialog = false },
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.bookmarkDialogTitle) },
             text = {
                 OutlinedTextField(
@@ -138,18 +141,24 @@ fun RecordScreen(
                     onValueChange = { bookmarkNoteDraft = it },
                     placeholder = { Text(text = strings.bookmarkNoteHint) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.addBookmark(bookmarkNoteDraft)
                         bookmarkNoteDraft = ""
                         showBookmarkDialog = false
-                    }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    )
                 ) {
-                    Text(text = strings.saveLabel, color = colors.terracotta)
+                    Text(text = strings.saveLabel)
                 }
             },
             dismissButton = {
@@ -173,30 +182,27 @@ fun RecordScreen(
     Scaffold(
         containerColor = colors.paper,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = strings.recordScreenTitle,
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings.detailBackLabel,
-                                tint = colors.ink
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings.recordScreenTitle,
+                        style = MaterialTheme.typography.headlineSmall
                     )
+                },
+                navigationIcon = {
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                        ModernTonalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.detailBackLabel,
+                            onClick = onBack
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
                 )
-                NotebookRule()
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -210,8 +216,8 @@ fun RecordScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (!state.hasApiKey) {
                     item(key = "key_warning") {
@@ -237,148 +243,88 @@ fun RecordScreen(
 
                 if (!hasMicPermission) {
                     item(key = "mic_permission") {
-                        Surface(
-                            color = colors.sheet,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.rule)
+                        ModernSurfaceCard(
+                            cornerRadius = 20.dp,
+                            contentPadding = PaddingValues(22.dp)
                         ) {
-                            Column(modifier = Modifier.padding(20.dp)) {
-                                Text(
-                                    text = strings.micPermissionTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.ink
+                            ModernIconBadge(
+                                icon = Icons.Rounded.Mic,
+                                tint = colors.terracotta,
+                                containerColor = colors.accentSoft,
+                                size = 48.dp,
+                                iconSize = 24.dp,
+                                cornerRadius = 14.dp
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = strings.micPermissionTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.ink
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.micPermissionBody,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.inkMuted
+                            )
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Button(
+                                onClick = { requestRequiredPermissions() },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.terracotta,
+                                    contentColor = colors.onTerracotta
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = strings.micPermissionBody,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.inkMuted
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Button(
-                                    onClick = { requestRequiredPermissions() },
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.terracotta,
-                                        contentColor = colors.onTerracotta
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Mic,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(text = strings.grantMicPermissionCta)
-                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(text = strings.grantMicPermissionCta)
                             }
                         }
                     }
                 } else if (!state.session.isActive) {
                     item(key = "pre_record_console") {
-                        Surface(
-                            color = colors.sheet,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.rule)
+                        ModernSurfaceCard(
+                            cornerRadius = 20.dp,
+                            contentPadding = PaddingValues(20.dp)
                         ) {
-                            Column(modifier = Modifier.padding(20.dp)) {
-                                Text(
-                                    text = strings.meetingTitleLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.ink
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = state.draftTitle,
-                                    onValueChange = viewModel::onDraftTitleChanged,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = {
-                                        Text(
-                                            text = strings.meetingTitleHint,
-                                            color = colors.inkMuted
-                                        )
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = colors.slateInk,
-                                        unfocusedBorderColor = colors.rule,
-                                        focusedTextColor = colors.ink,
-                                        unfocusedTextColor = colors.ink
-                                    )
-                                )
-
-                                if (state.projects.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = strings.meetingTitleLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.ink
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = state.draftTitle,
+                                onValueChange = viewModel::onDraftTitleChanged,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = {
                                     Text(
-                                        text = strings.assignProjectCta,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.ink
+                                        text = strings.meetingTitleHint,
+                                        color = colors.inkMuted
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        FilterChip(
-                                            selected = state.selectedProjectId == null,
-                                            onClick = { viewModel.onProjectSelected(null) },
-                                            label = { Text(text = strings.standaloneOption) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = colors.paper,
-                                                labelColor = colors.ink,
-                                                selectedContainerColor = colors.slateInk,
-                                                selectedLabelColor = colors.onSlateInk
-                                            )
-                                        )
-                                        state.projects.forEach { proj ->
-                                            FilterChip(
-                                                selected = state.selectedProjectId == proj.project.id,
-                                                onClick = { viewModel.onProjectSelected(proj.project.id) },
-                                                label = { Text(text = proj.project.name) },
-                                                shape = RoundedCornerShape(8.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = colors.paper,
-                                                    labelColor = colors.ink,
-                                                    selectedContainerColor = colors.slateInk,
-                                                    selectedLabelColor = colors.onSlateInk
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Text(
-                                    text = strings.projectTagLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.ink
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = colors.paper,
+                                    unfocusedContainerColor = colors.paper,
+                                    focusedBorderColor = colors.slateInk,
+                                    unfocusedBorderColor = colors.rule,
+                                    focusedTextColor = colors.ink,
+                                    unfocusedTextColor = colors.ink
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = state.draftProjectTag,
-                                    onValueChange = viewModel::onDraftProjectTagChanged,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = {
-                                        Text(
-                                            text = strings.projectTagHint,
-                                            color = colors.inkMuted
-                                        )
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = colors.slateInk,
-                                        unfocusedBorderColor = colors.rule,
-                                        focusedTextColor = colors.ink,
-                                        unfocusedTextColor = colors.ink
-                                    )
-                                )
+                            )
 
-                                Spacer(modifier = Modifier.height(14.dp))
+                            if (state.projects.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(16.dp))
                                 Text(
-                                    text = strings.templateLabel,
+                                    text = strings.assignProjectCta,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.ink
                                 )
@@ -387,12 +333,24 @@ fun RecordScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    MeetingTemplate.entries.forEach { tmpl ->
+                                    FilterChip(
+                                        selected = state.selectedProjectId == null,
+                                        onClick = { viewModel.onProjectSelected(null) },
+                                        label = { Text(text = strings.standaloneOption) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colors.paper,
+                                            labelColor = colors.ink,
+                                            selectedContainerColor = colors.slateInk,
+                                            selectedLabelColor = colors.onSlateInk
+                                        )
+                                    )
+                                    state.projects.forEach { proj ->
                                         FilterChip(
-                                            selected = state.selectedTemplate == tmpl,
-                                            onClick = { viewModel.onTemplateSelected(tmpl) },
-                                            label = { Text(text = strings.templateName(tmpl)) },
-                                            shape = RoundedCornerShape(8.dp),
+                                            selected = state.selectedProjectId == proj.project.id,
+                                            onClick = { viewModel.onProjectSelected(proj.project.id) },
+                                            label = { Text(text = proj.project.name) },
+                                            shape = RoundedCornerShape(10.dp),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = colors.paper,
                                                 labelColor = colors.ink,
@@ -402,35 +360,98 @@ fun RecordScreen(
                                         )
                                     }
                                 }
+                            }
 
-                                Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = strings.projectTagLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.ink
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = state.draftProjectTag,
+                                onValueChange = viewModel::onDraftProjectTagChanged,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = {
+                                    Text(
+                                        text = strings.projectTagHint,
+                                        color = colors.inkMuted
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = colors.paper,
+                                    unfocusedContainerColor = colors.paper,
+                                    focusedBorderColor = colors.slateInk,
+                                    unfocusedBorderColor = colors.rule,
+                                    focusedTextColor = colors.ink,
+                                    unfocusedTextColor = colors.ink
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = strings.templateLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.ink
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                MeetingTemplate.entries.forEach { tmpl ->
+                                    FilterChip(
+                                        selected = state.selectedTemplate == tmpl,
+                                        onClick = { viewModel.onTemplateSelected(tmpl) },
+                                        label = { Text(text = strings.templateName(tmpl)) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colors.paper,
+                                            labelColor = colors.ink,
+                                            selectedContainerColor = colors.slateInk,
+                                            selectedLabelColor = colors.onSlateInk
+                                        )
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Surface(
+                                color = colors.sheetTinted,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Text(
                                     text = strings.readyToRecordHint(state.chunkMinutesSetting),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkMuted
+                                    color = colors.inkMuted,
+                                    modifier = Modifier.padding(12.dp)
                                 )
-                                Spacer(modifier = Modifier.height(22.dp))
-                                Button(
-                                    onClick = viewModel::startRecording,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp),
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.terracotta,
-                                        contentColor = colors.onTerracotta
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Mic,
-                                        contentDescription = null
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = strings.beginCaptureCta,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
+                            }
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Button(
+                                onClick = viewModel::startRecording,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.terracotta,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = strings.beginCaptureCta,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             }
                         }
                     }
@@ -454,34 +475,29 @@ fun RecordScreen(
 
                     if (state.bookmarks.isNotEmpty()) {
                         item(key = "bookmarks_section") {
-                            Surface(
-                                color = colors.sheetTinted,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(
-                                        text = strings.bookmarksTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.ink
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    state.bookmarks.forEach { bm ->
-                                        Row(
-                                            modifier = Modifier.padding(vertical = 3.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Text(
-                                                text = MeetingRepository.formatTimestamp(bm.offsetMillis),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.terracotta
-                                            )
-                                            Text(
-                                                text = bm.note.ifBlank { strings.markMomentCta },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.ink
-                                            )
-                                        }
+                            ModernSurfaceCard(cornerRadius = 16.dp, contentPadding = PaddingValues(16.dp)) {
+                                Text(
+                                    text = strings.bookmarksTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.ink
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                state.bookmarks.forEach { bm ->
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ModernPillBadge(
+                                            text = MeetingRepository.formatTimestamp(bm.offsetMillis),
+                                            textColor = colors.terracotta,
+                                            containerColor = colors.accentSoft
+                                        )
+                                        Text(
+                                            text = bm.note.ifBlank { strings.markMomentCta },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.ink
+                                        )
                                     }
                                 }
                             }
@@ -489,24 +505,23 @@ fun RecordScreen(
                     }
 
                     item(key = "chunks_header") {
-                        Column(modifier = Modifier.padding(top = 4.dp)) {
-                            Text(
-                                text = strings.liveChunkFeedTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.ink
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            NotebookRule()
-                        }
+                        Text(
+                            text = strings.liveChunkFeedTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.ink,
+                            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                        )
                     }
 
                     if (state.chunks.isEmpty()) {
                         item(key = "chunks_empty") {
-                            Text(
-                                text = strings.liveChunkFeedEmpty,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkMuted
-                            )
+                            ModernSurfaceCard(cornerRadius = 14.dp, contentPadding = PaddingValues(16.dp)) {
+                                Text(
+                                    text = strings.liveChunkFeedEmpty,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkMuted
+                                )
+                            }
                         }
                     } else {
                         items(
@@ -517,7 +532,6 @@ fun RecordScreen(
                                 chunk = chunk,
                                 onRetry = { viewModel.retryChunk(chunk.id) }
                             )
-                            NotebookRule()
                         }
                     }
                 }
@@ -549,7 +563,7 @@ private fun LiveCaptureConsole(
         val transition = rememberInfiniteTransition(label = "record_dot_pulse")
         transition.animateFloat(
             initialValue = 1f,
-            targetValue = 0.35f,
+            targetValue = 0.3f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 850),
                 repeatMode = RepeatMode.Reverse
@@ -564,9 +578,10 @@ private fun LiveCaptureConsole(
         .coerceIn(0f, 1f)
 
     Surface(
-        color = colors.sheet,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, colors.rule)
+        color = colors.heroSurface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, if (isPaused) colors.warning.copy(alpha = 0.5f) else colors.terracotta.copy(alpha = 0.55f)),
+        shadowElevation = if (colors.isDark) 0.dp else 6.dp
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
@@ -574,64 +589,90 @@ private fun LiveCaptureConsole(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = if (isPaused) colors.warning.copy(alpha = 0.18f) else colors.terracotta.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .alpha(pulseAlpha)
-                            .clip(CircleShape)
-                            .background(if (isPaused) colors.warning else colors.terracotta)
-                    )
-                    Text(
-                        text = if (isPaused) strings.recordingPausedState else strings.recordingActiveState,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isPaused) colors.warning else colors.terracotta
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .alpha(pulseAlpha)
+                                .clip(CircleShape)
+                                .background(if (isPaused) colors.warning else colors.terracotta)
+                        )
+                        Text(
+                            text = if (isPaused) strings.recordingPausedState else strings.recordingActiveState,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPaused) Color(0xFFFBD38D) else Color(0xFFFFB4A8)
+                        )
+                    }
                 }
 
-                TextButton(onClick = onMarkMoment) {
-                    Icon(
-                        imageVector = Icons.Rounded.BookmarkAdd,
-                        contentDescription = null,
-                        tint = colors.slateInk,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = strings.markMomentCta, color = colors.slateInk)
+                Surface(
+                    onClick = onMarkMoment,
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White.copy(alpha = 0.10f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BookmarkAdd,
+                            contentDescription = null,
+                            tint = colors.onHeroSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.markMomentCta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onHeroSurface
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.ink
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onHeroMuted
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = MeetingRepository.formatTimestamp(elapsedMillis),
                 style = TabularTimerStyle,
-                color = colors.ink
+                color = colors.onHeroSurface
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            AcousticMeter(
-                bars = bars,
-                isActive = true,
-                isPaused = isPaused,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-            )
+            Surface(
+                color = Color.Black.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AcousticMeter(
+                    bars = bars,
+                    isActive = true,
+                    isPaused = isPaused,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .height(64.dp)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = strings.activeChunkProgress(
@@ -639,8 +680,8 @@ private fun LiveCaptureConsole(
                     MeetingRepository.formatTimestamp(chunkElapsedMillis),
                     MeetingRepository.formatTimestamp(chunkTargetMillis)
                 ),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkMuted
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onHeroMuted
             )
             Spacer(modifier = Modifier.height(6.dp))
             LinearProgressIndicator(
@@ -649,56 +690,70 @@ private fun LiveCaptureConsole(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = colors.slateInk,
-                trackColor = colors.sheetTinted
+                color = colors.terracotta,
+                trackColor = Color.White.copy(alpha = 0.12f)
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                Surface(
                     onClick = if (isPaused) onResume else onPause,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.rule)
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
-                    Icon(
-                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = null,
-                        tint = colors.ink
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isPaused) strings.resumeCta else strings.pauseCta,
-                        color = colors.ink
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = colors.onHeroSurface
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isPaused) strings.resumeCta else strings.pauseCta,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onHeroSurface
+                        )
+                    }
                 }
 
-                OutlinedButton(
+                Surface(
                     onClick = onFlushChunk,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.5f))
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Upload,
-                        contentDescription = null,
-                        tint = colors.slateInk,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.sendChunkNowCta,
-                        color = colors.slateInk,
-                        maxLines = 1
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Upload,
+                            contentDescription = null,
+                            tint = colors.onHeroSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.sendChunkNowCta,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onHeroSurface,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -708,11 +763,11 @@ private fun LiveCaptureConsole(
                 onClick = onStop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(24.dp),
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.terracotta,
-                    contentColor = colors.onTerracotta
+                    contentColor = Color.White
                 )
             ) {
                 Icon(

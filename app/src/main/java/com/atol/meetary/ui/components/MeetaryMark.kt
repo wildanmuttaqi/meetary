@@ -22,27 +22,33 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.atol.meetary.ui.theme.InkLight
+import androidx.compose.ui.unit.sp
+import com.atol.meetary.ui.theme.HeroSurfaceLight
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
-import com.atol.meetary.ui.theme.PaperLight
+import com.atol.meetary.ui.theme.OnHeroSurfaceLight
 import com.atol.meetary.ui.theme.TerracottaLight
 
-// Draws the exact 64x64 vector geometry as ic_launcher_foreground.xml directly on Canvas.
+// Unified obsidian squircle + crisp geometric M + vermilion recording dot, 1:1 with launcher icon.
 @Composable
 fun MeetaryMonogram(
     modifier: Modifier = Modifier,
     boxSize: Dp = 36.dp
 ) {
     val colors = MeetaryThemeTokens.colors
-    val tileShape = RoundedCornerShape((boxSize.value * 0.24f).dp)
+    val tileShape = RoundedCornerShape((boxSize.value * 0.28f).dp)
     Box(
         modifier = modifier
             .size(boxSize)
             .clip(tileShape)
-            .background(PaperLight)
-            .border(1.dp, if (colors.isDark) Color(0xFF4A433B) else colors.rule, tileShape)
+            .background(HeroSurfaceLight)
+            .border(
+                width = 1.dp,
+                color = if (colors.isDark) Color(0xFF2D3648) else Color(0xFF273042),
+                shape = tileShape
+            )
             .padding((boxSize.value * 0.08f).dp),
         contentAlignment = Alignment.Center
     ) {
@@ -53,31 +59,24 @@ fun MeetaryMonogram(
             val mPath = Path().apply {
                 moveTo(14f * sx, 47f * sy)
                 lineTo(14f * sx, 18f * sy)
-                lineTo(20.2f * sx, 18f * sy)
-                lineTo(32f * sx, 35.8f * sy)
-                lineTo(43.8f * sx, 18f * sy)
+                lineTo(20.6f * sx, 18f * sy)
+                lineTo(32f * sx, 35.4f * sy)
+                lineTo(43.4f * sx, 18f * sy)
                 lineTo(50f * sx, 18f * sy)
                 lineTo(50f * sx, 47f * sy)
-                lineTo(44.2f * sx, 47f * sy)
-                lineTo(44.2f * sx, 28.4f * sy)
+                lineTo(43.8f * sx, 47f * sy)
+                lineTo(43.8f * sx, 28.6f * sy)
                 lineTo(33.8f * sx, 43.8f * sy)
                 lineTo(30.2f * sx, 43.8f * sy)
-                lineTo(19.8f * sx, 28.4f * sy)
-                lineTo(19.8f * sx, 47f * sy)
+                lineTo(20.2f * sx, 28.6f * sy)
+                lineTo(20.2f * sx, 47f * sy)
                 close()
             }
-            drawPath(path = mPath, color = InkLight)
+            drawPath(path = mPath, color = OnHeroSurfaceLight)
 
-            // Serif terminals matching ic_launcher_foreground.xml
-            drawRect(InkLight, Offset(11.5f * sx, 17f * sy), Size(10f * sx, 2.4f * sy))
-            drawRect(InkLight, Offset(42.5f * sx, 17f * sy), Size(10f * sx, 2.4f * sy))
-            drawRect(InkLight, Offset(11.5f * sx, 45.6f * sy), Size(10.8f * sx, 2.4f * sy))
-            drawRect(InkLight, Offset(41.7f * sx, 45.6f * sy), Size(10.8f * sx, 2.4f * sy))
-
-            // Terracotta recording dot
             drawCircle(
                 color = TerracottaLight,
-                radius = 4.3f * minOf(sx, sy),
+                radius = 4.6f * minOf(sx, sy),
                 center = Offset(50.5f * sx, 12.5f * sy)
             )
         }
@@ -93,11 +92,14 @@ fun MeetaryMastheadTitle(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MeetaryMonogram(boxSize = 34.dp)
+        MeetaryMonogram(boxSize = 36.dp)
         Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = "Meetary",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
+            ),
             color = colors.ink
         )
     }
@@ -112,12 +114,12 @@ fun AcousticMeter(
 ) {
     val colors = MeetaryThemeTokens.colors
     val reducedMotion = MeetaryThemeTokens.reducedMotion
-    val activeBarColor = if (isActive && !isPaused) colors.terracotta else colors.inkMuted.copy(alpha = 0.45f)
-    val baselineColor = colors.rule
+    val activeBarColor = if (isActive && !isPaused) colors.terracotta else colors.inkMuted.copy(alpha = 0.4f)
+    val baselineColor = colors.rule.copy(alpha = 0.7f)
 
     Canvas(modifier = modifier) {
         val count = bars.size.coerceAtLeast(1)
-        val gap = 5.dp.toPx()
+        val gap = 4.5.dp.toPx()
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(3.dp.toPx())
         val centerY = size.height / 2f
 
@@ -132,12 +134,12 @@ fun AcousticMeter(
             val level = if (reducedMotion && isActive && !isPaused) {
                 0.28f + ((index % 4) * 0.12f)
             } else {
-                rawLevel.coerceIn(0.06f, 1f)
+                rawLevel.coerceIn(0.08f, 1f)
             }
-            val barHeight = (size.height * 0.86f * level).coerceAtLeast(6.dp.toPx())
+            val barHeight = (size.height * 0.88f * level).coerceAtLeast(6.dp.toPx())
             val left = index * (barWidth + gap)
             val top = centerY - (barHeight / 2f)
-            val alpha = 0.42f + (0.58f * (index.toFloat() / count.toFloat()))
+            val alpha = 0.45f + (0.55f * (index.toFloat() / count.toFloat()))
             drawRoundRect(
                 color = activeBarColor.copy(alpha = alpha),
                 topLeft = Offset(left, top),

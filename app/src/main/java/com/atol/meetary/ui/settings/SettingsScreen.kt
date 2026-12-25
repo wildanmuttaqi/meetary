@@ -80,6 +80,8 @@ import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.security.BiometricGate
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.NotebookRule
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
@@ -227,30 +229,27 @@ fun SettingsScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = strings.settingsTitle,
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings.detailBackLabel,
-                                tint = colors.ink
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
+            TopAppBar(
+                title = {
+                    Text(
+                        text = strings.settingsTitle,
+                        style = MaterialTheme.typography.headlineSmall
                     )
+                },
+                navigationIcon = {
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
+                        ModernTonalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.detailBackLabel,
+                            onClick = onBack
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
                 )
-                NotebookRule()
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -264,16 +263,11 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "api_key_section") {
-                    Surface(
-                        color = colors.sheet,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.rule)
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                             Text(
                                 text = strings.apiSectionTitle,
                                 style = MaterialTheme.typography.titleMedium,
@@ -422,7 +416,6 @@ fun SettingsScreen(
                             }
                         }
                     }
-                }
 
                 item(key = "model_section") {
                     var modelMenuExpanded by remember { mutableStateOf(false) }
@@ -437,7 +430,7 @@ fun SettingsScreen(
                         activeModelOption.tierNoteId
                     }
 
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                         Text(
                             text = strings.modelSectionTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -687,14 +680,11 @@ fun SettingsScreen(
                                 )
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-                        NotebookRule()
                     }
                 }
 
                 item(key = "chunk_and_vad_section") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                         Text(
                             text = strings.chunkSectionTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -794,14 +784,11 @@ fun SettingsScreen(
                         ) {
                             Text(text = strings.saveGlossaryCta, color = colors.ink)
                         }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-                        NotebookRule()
                     }
                 }
 
                 item(key = "token_usage_section") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                         Text(
                             text = strings.tokenUsageSectionTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -860,13 +847,11 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(20.dp))
-                        NotebookRule()
                     }
                 }
 
                 item(key = "language_and_theme_section") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                         Text(
                             text = strings.languageSectionTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -956,17 +941,15 @@ fun SettingsScreen(
                                 onClick = { viewModel.setThemePreference(ThemePreference.DARK) }
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-                        NotebookRule()
                     }
                 }
 
                 item(key = "privacy_and_backup_section") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+                    ModernSurfaceCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
                         Text(
                             text = strings.privacyBackupSectionTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -1051,11 +1034,12 @@ fun SettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, colors.rule)
                             ) {
                                 Text(text = strings.backupRestoreCta, color = colors.ink)
                             }
+                        }
                         }
                     }
                 }
@@ -1075,9 +1059,9 @@ private fun EditorialChoiceChip(
         selected = selected,
         onClick = onClick,
         label = { Text(text = label) },
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = colors.sheet,
+            containerColor = colors.paper,
             labelColor = colors.ink,
             selectedContainerColor = colors.slateInk,
             selectedLabelColor = colors.onSlateInk

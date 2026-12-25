@@ -2,7 +2,6 @@ package com.atol.meetary.ui.documents
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,11 +73,11 @@ fun InteractiveMindMapCanvas(
     val positionedNodes = remember(root) { layoutMindMapTree(root) }
 
     val rootTextStyle = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        color = colors.onTerracotta
+        color = Color.White
     )
     val branchTextStyle = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -99,9 +97,9 @@ fun InteractiveMindMapCanvas(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(440.dp),
-        color = colors.sheetTinted.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(12.dp),
+            .height(450.dp),
+        color = colors.sheetTinted.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, colors.rule)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -116,6 +114,19 @@ fun InteractiveMindMapCanvas(
                         }
                     }
             ) {
+                // Subtle dot-grid canvas background like modern whiteboard tools
+                val dotGap = 28.dp.toPx()
+                val dotColor = colors.inkMuted.copy(alpha = 0.16f)
+                var gx = dotGap / 2f
+                while (gx < size.width) {
+                    var gy = dotGap / 2f
+                    while (gy < size.height) {
+                        drawCircle(color = dotColor, radius = 1.4.dp.toPx(), center = Offset(gx, gy))
+                        gy += dotGap
+                    }
+                    gx += dotGap
+                }
+
                 withTransform({
                     translate(left = offset.x, top = offset.y)
                     scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
@@ -134,8 +145,8 @@ fun InteractiveMindMapCanvas(
                         }
                         drawPath(
                             path = path,
-                            color = if (item.depth == 1) colors.slateInk.copy(alpha = 0.65f) else colors.rule,
-                            style = Stroke(width = if (item.depth == 1) 2.5f else 1.8f)
+                            color = if (item.depth == 1) colors.slateInk.copy(alpha = 0.7f) else colors.inkMuted.copy(alpha = 0.4f),
+                            style = Stroke(width = if (item.depth == 1) 2.6f else 1.8f)
                         )
                     }
 
@@ -146,7 +157,7 @@ fun InteractiveMindMapCanvas(
 
                         when {
                             item.depth == 0 -> {
-                                fillColor = colors.terracotta
+                                fillColor = colors.heroSurface
                                 strokeColor = colors.terracotta
                                 style = rootTextStyle
                             }
@@ -166,14 +177,14 @@ fun InteractiveMindMapCanvas(
                             color = fillColor,
                             topLeft = Offset(item.x, item.y),
                             size = Size(item.width, item.height),
-                            cornerRadius = CornerRadius(14f, 14f)
+                            cornerRadius = CornerRadius(16f, 16f)
                         )
                         drawRoundRect(
                             color = strokeColor,
                             topLeft = Offset(item.x, item.y),
                             size = Size(item.width, item.height),
-                            cornerRadius = CornerRadius(14f, 14f),
-                            style = Stroke(width = if (item.depth == 1) 2.2f else 1.4f)
+                            cornerRadius = CornerRadius(16f, 16f),
+                            style = Stroke(width = if (item.depth <= 1) 2.2f else 1.4f)
                         )
 
                         val measured = textMeasurer.measure(
@@ -195,14 +206,14 @@ fun InteractiveMindMapCanvas(
                 }
             }
 
-            // Accessible zoom & reset controls as non-gesture alternatives.
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(10.dp),
+                    .padding(12.dp),
                 color = colors.sheet,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, colors.rule)
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, colors.rule),
+                shadowElevation = if (colors.isDark) 0.dp else 4.dp
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -261,9 +272,9 @@ private fun layoutMindMapTree(root: MindMapNode): List<PositionedNode> {
     var nextLeafY = 16f
 
     fun nodeDimensions(depth: Int): Pair<Float, Float> = when (depth) {
-        0 -> 210f to 66f
-        1 -> 205f to 58f
-        else -> 215f to 52f
+        0 -> 215f to 68f
+        1 -> 208f to 58f
+        else -> 218f to 52f
     }
 
     fun place(node: MindMapNode, depth: Int, parent: PositionedNode?): PositionedNode {
@@ -279,7 +290,6 @@ private fun layoutMindMapTree(root: MindMapNode): List<PositionedNode> {
             return placed
         }
 
-        // Reserve placeholder first, then center vertically over its children.
         val stub = PositionedNode(node, depth, x, 0f, w, h, parent)
         val childNodes = visibleChildren.map { child -> place(child, depth + 1, stub) }
         val minY = childNodes.minOf { it.y }
@@ -287,7 +297,6 @@ private fun layoutMindMapTree(root: MindMapNode): List<PositionedNode> {
         val centeredY = ((minY + maxY) / 2f) - (h / 2f)
         val finalNode = stub.copy(y = centeredY)
 
-        // Update children's parent reference to the finalized coordinates.
         for (i in result.indices) {
             if (result[i].parent === stub) {
                 result[i] = result[i].copy(parent = finalNode)

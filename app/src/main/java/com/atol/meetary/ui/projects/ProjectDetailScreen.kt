@@ -3,7 +3,6 @@ package com.atol.meetary.ui.projects
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -34,16 +37,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,7 +66,11 @@ import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
-import com.atol.meetary.ui.components.NotebookRule
+import com.atol.meetary.ui.components.ModernIconBadge
+import com.atol.meetary.ui.components.ModernPillBadge
+import com.atol.meetary.ui.components.ModernSegmentedTabBar
+import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +135,7 @@ fun ProjectDetailScreen(
             onDismissRequest = { showEditDialog = false },
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(text = strings.editProjectTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -140,6 +144,7 @@ fun ProjectDetailScreen(
                         onValueChange = { editNameDraft = it },
                         label = { Text(strings.projectNameLabel) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -148,19 +153,25 @@ fun ProjectDetailScreen(
                         label = { Text(strings.projectDescLabel) },
                         minLines = 2,
                         maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.updateProject(editNameDraft, editDescDraft)
                         showEditDialog = false
                     },
-                    enabled = editNameDraft.isNotBlank()
+                    enabled = editNameDraft.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.terracotta,
+                        contentColor = colors.onTerracotta
+                    )
                 ) {
-                    Text(strings.saveLabel, color = colors.terracotta)
+                    Text(strings.saveLabel)
                 }
             },
             dismissButton = {
@@ -177,6 +188,7 @@ fun ProjectDetailScreen(
             containerColor = colors.sheet,
             titleContentColor = colors.ink,
             textContentColor = colors.inkMuted,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(strings.deleteProjectDialogTitle) },
             text = { Text(strings.deleteProjectDialogBody) },
             confirmButton = {
@@ -217,49 +229,47 @@ fun ProjectDetailScreen(
         containerColor = colors.paper,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings.detailBackLabel,
-                                tint = colors.ink
-                            )
-                        }
-                    },
-                    actions = {
-                        if (ready != null) {
-                            IconButton(
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    Box(modifier = Modifier.padding(start = 12.dp)) {
+                        ModernTonalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.detailBackLabel,
+                            onClick = onBack
+                        )
+                    }
+                },
+                actions = {
+                    if (ready != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(end = 12.dp)
+                        ) {
+                            ModernTonalIconButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = strings.editProjectTitle,
                                 onClick = {
                                     editNameDraft = ready.project.name
                                     editDescDraft = ready.project.description
                                     showEditDialog = true
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = strings.editProjectTitle,
-                                    tint = colors.ink
-                                )
-                            }
-                            IconButton(onClick = { showDeleteDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = strings.deleteProjectDialogTitle,
-                                    tint = colors.error
-                                )
-                            }
+                            )
+                            ModernTonalIconButton(
+                                icon = Icons.Rounded.DeleteOutline,
+                                contentDescription = strings.deleteProjectDialogTitle,
+                                onClick = { showDeleteDialog = true },
+                                tint = colors.error,
+                                containerColor = colors.errorContainer
+                            )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colors.paper,
-                        titleContentColor = colors.ink
-                    )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.paper,
+                    titleContentColor = colors.ink
                 )
-                NotebookRule()
-            }
+            )
         }
     ) { innerPadding ->
         Box(
@@ -282,6 +292,7 @@ fun ProjectDetailScreen(
                         body = strings.projectNotFoundBody,
                         actionLabel = strings.returnHomeCta,
                         onAction = onBack,
+                        icon = Icons.Rounded.FolderOpen,
                         modifier = Modifier.widthIn(max = 720.dp)
                     )
                 }
@@ -293,23 +304,49 @@ fun ProjectDetailScreen(
                             .fillMaxSize()
                             .widthIn(max = 720.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                        ModernSurfaceCard(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            cornerRadius = 20.dp,
+                            contentPadding = PaddingValues(18.dp)
                         ) {
-                            Text(
-                                text = project.name,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = colors.ink,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            if (project.description.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = project.description,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.inkMuted
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ModernIconBadge(
+                                    icon = Icons.Rounded.FolderOpen,
+                                    tint = colors.slateInk,
+                                    containerColor = colors.slateSoft,
+                                    size = 46.dp,
+                                    iconSize = 23.dp,
+                                    cornerRadius = 14.dp
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = project.name,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = colors.ink,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                    if (project.description.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = project.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.inkMuted
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ModernPillBadge(
+                                    text = strings.projectMeetingsCount(state.meetings.size),
+                                    textColor = colors.slateInk,
+                                    containerColor = colors.slateSoft
+                                )
+                                ModernPillBadge(
+                                    text = strings.projectDocumentsCount(state.documents.size),
+                                    textColor = colors.inkMuted,
+                                    containerColor = colors.sheetTinted
                                 )
                             }
                         }
@@ -318,41 +355,23 @@ fun ProjectDetailScreen(
                             EditorialLoadingState(message = strings.analyzingDocumentLabel)
                         }
 
-                        PrimaryTabRow(
-                            selectedTabIndex = selectedTab,
-                            containerColor = colors.paper,
-                            contentColor = colors.ink,
-                            divider = { NotebookRule() }
-                        ) {
-                            Tab(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                text = {
-                                    Text(
-                                        text = "${strings.navMeetings} (${state.meetings.size})",
-                                        color = if (selectedTab == 0) colors.terracotta else colors.inkMuted
-                                    )
-                                }
-                            )
-                            Tab(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                text = {
-                                    Text(
-                                        text = "${strings.navDocuments} (${state.documents.size})",
-                                        color = if (selectedTab == 1) colors.terracotta else colors.inkMuted
-                                    )
-                                }
-                            )
-                        }
+                        ModernSegmentedTabBar(
+                            tabs = listOf(
+                                "${strings.navMeetings} (${state.meetings.size})",
+                                "${strings.navDocuments} (${state.documents.size})"
+                            ),
+                            selectedIndex = selectedTab,
+                            onSelect = { selectedTab = it },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
 
                         if (selectedTab == 0) {
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .navigationBarsPadding(),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 item(key = "proj_rec_actions") {
                                     Row(
@@ -362,7 +381,8 @@ fun ProjectDetailScreen(
                                         Button(
                                             onClick = { onStartRecordingInProject(project.id) },
                                             modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(24.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(vertical = 12.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
                                                 contentColor = colors.onTerracotta
@@ -378,7 +398,8 @@ fun ProjectDetailScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                                            shape = RoundedCornerShape(24.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
@@ -397,31 +418,51 @@ fun ProjectDetailScreen(
                                     item(key = "proj_meetings_empty") {
                                         EditorialEmptyState(
                                             title = strings.projectMeetingsEmptyTitle,
-                                            body = strings.projectMeetingsEmptyBody
+                                            body = strings.projectMeetingsEmptyBody,
+                                            icon = Icons.Rounded.GraphicEq,
+                                            modifier = Modifier.padding(horizontal = 0.dp)
                                         )
                                     }
                                 } else {
                                     items(state.meetings, key = { it.meeting.id }) { item ->
-                                        val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onOpenMeeting(item.meeting.id) }
-                                                .padding(vertical = 12.dp)
-                                        ) {
-                                            Text(
-                                                text = "${dateFmt.format(Date(item.meeting.createdAtMillis))}  ${MeetingRepository.formatTimestamp(item.meeting.durationMillis)}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.inkMuted
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = item.meeting.title,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = colors.ink
-                                            )
+                                        val dateFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+                                        ModernSurfaceCard(onClick = { onOpenMeeting(item.meeting.id) }) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                ModernIconBadge(
+                                                    icon = Icons.Rounded.GraphicEq,
+                                                    tint = colors.slateInk,
+                                                    containerColor = colors.slateSoft,
+                                                    size = 40.dp,
+                                                    iconSize = 20.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${dateFmt.format(Date(item.meeting.createdAtMillis))}  ·  ${MeetingRepository.formatTimestamp(item.meeting.durationMillis)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.inkMuted
+                                                    )
+                                                    Spacer(modifier = Modifier.height(3.dp))
+                                                    Text(
+                                                        text = item.meeting.title,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = colors.ink,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = colors.inkMuted,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                             if (item.meeting.overview.isNotBlank()) {
-                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
                                                     text = item.meeting.overview,
                                                     style = MaterialTheme.typography.bodySmall,
@@ -431,7 +472,6 @@ fun ProjectDetailScreen(
                                                 )
                                             }
                                         }
-                                        NotebookRule()
                                     }
                                 }
                             }
@@ -440,8 +480,8 @@ fun ProjectDetailScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .navigationBarsPadding(),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 item(key = "proj_doc_actions") {
                                     Row(
@@ -460,7 +500,8 @@ fun ProjectDetailScreen(
                                                 )
                                             },
                                             modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(24.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(vertical = 12.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colors.terracotta,
                                                 contentColor = colors.onTerracotta
@@ -476,7 +517,8 @@ fun ProjectDetailScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { showPasteDocDialog = true },
-                                            shape = RoundedCornerShape(24.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                             border = BorderStroke(1.dp, colors.rule)
                                         ) {
                                             Icon(
@@ -495,7 +537,9 @@ fun ProjectDetailScreen(
                                     item(key = "proj_docs_empty") {
                                         EditorialEmptyState(
                                             title = strings.emptyDocumentsTitle,
-                                            body = strings.emptyDocumentsBody
+                                            body = strings.emptyDocumentsBody,
+                                            icon = Icons.Rounded.AccountTree,
+                                            modifier = Modifier.padding(horizontal = 0.dp)
                                         )
                                     }
                                 } else {
@@ -505,7 +549,6 @@ fun ProjectDetailScreen(
                                             projectName = null,
                                             onClick = { onOpenDocument(doc.id) }
                                         )
-                                        NotebookRule()
                                     }
                                 }
                             }
@@ -525,10 +568,10 @@ fun DocumentBreakdownRow(
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
 
     val (badgeLabel, badgeColor, badgeBg) = when (doc.status) {
-        DocumentBreakdownStatus.ANALYZING -> Triple(strings.docStatusAnalyzing, colors.slateInk, colors.sheetTinted)
+        DocumentBreakdownStatus.ANALYZING -> Triple(strings.docStatusAnalyzing, colors.slateInk, colors.slateSoft)
         DocumentBreakdownStatus.FAILED -> Triple(strings.chunkStatusFailed, colors.error, colors.errorContainer)
         DocumentBreakdownStatus.COMPLETED -> Triple(
             strings.mindMapBranchesCount(doc.mindMapRoot.children.size),
@@ -537,50 +580,68 @@ fun DocumentBreakdownRow(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp)
-    ) {
+    ModernSurfaceCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            Text(
-                text = dateFmt.format(Date(doc.createdAtMillis)),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkMuted
+            ModernIconBadge(
+                icon = Icons.Rounded.AccountTree,
+                tint = colors.slateInk,
+                containerColor = colors.slateSoft,
+                size = 42.dp,
+                iconSize = 20.dp,
+                cornerRadius = 12.dp
             )
-            Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = dateFmt.format(Date(doc.createdAtMillis)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkMuted
+                    )
+                    ModernPillBadge(
+                        text = badgeLabel,
+                        textColor = badgeColor,
+                        containerColor = badgeBg
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = badgeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = badgeColor,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    text = doc.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .size(20.dp)
+            )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = doc.title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+
         if (doc.documentSummary.isNotBlank()) {
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = doc.documentSummary,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.inkMuted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         } else if (!doc.errorMessage.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = doc.errorMessage,
                 style = MaterialTheme.typography.bodySmall,
@@ -589,24 +650,27 @@ fun DocumentBreakdownRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!projectName.isNullOrBlank()) {
-                Surface(color = colors.sheetTinted, shape = RoundedCornerShape(6.dp)) {
-                    Text(
+
+        if (!projectName.isNullOrBlank() || doc.sourceFileName.isNotBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!projectName.isNullOrBlank()) {
+                    ModernPillBadge(
                         text = projectName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.slateInk,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        textColor = colors.slateInk,
+                        containerColor = colors.slateSoft
                     )
                 }
-            }
-            if (doc.sourceFileName.isNotBlank()) {
-                Text(
-                    text = doc.sourceFileName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkMuted
-                )
+                if (doc.sourceFileName.isNotBlank()) {
+                    ModernPillBadge(
+                        text = doc.sourceFileName,
+                        textColor = colors.inkMuted,
+                        containerColor = colors.sheetTinted
+                    )
+                }
             }
         }
     }
@@ -628,6 +692,7 @@ fun PasteDocumentDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
         titleContentColor = colors.ink,
+        shape = RoundedCornerShape(20.dp),
         title = { Text(text = strings.pasteDocumentDialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -637,6 +702,7 @@ fun PasteDocumentDialog(
                     label = { Text(strings.documentTitleLabel) },
                     placeholder = { Text(strings.documentTitleHint) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -646,16 +712,22 @@ fun PasteDocumentDialog(
                     placeholder = { Text(strings.documentBodyHint) },
                     minLines = 5,
                     maxLines = 10,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = onSubmit,
-                enabled = body.isNotBlank()
+                enabled = body.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.terracotta,
+                    contentColor = colors.onTerracotta
+                )
             ) {
-                Text(strings.analyzeDocumentCta, color = colors.terracotta)
+                Text(strings.analyzeDocumentCta)
             }
         },
         dismissButton = {
