@@ -306,8 +306,8 @@ class GeminiApiClient(
             ),
             generationConfig = GenerationConfig(
                 responseMimeType = "text/plain",
-                temperature = 0.25,
-                maxOutputTokens = 2048
+                temperature = 0.2,
+                maxOutputTokens = 3072
             )
         )
         executeGenerateContent(apiKey, modelId, payload)

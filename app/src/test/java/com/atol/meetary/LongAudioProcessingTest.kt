@@ -1,5 +1,10 @@
 package com.atol.meetary
 
+import com.atol.meetary.data.local.AppLanguage
+import com.atol.meetary.data.local.AudioChunkEntity
+import com.atol.meetary.data.local.MeetingEntity
+import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.remote.GeminiPrompts
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.recording.AudioImportChunker
@@ -82,5 +87,37 @@ class LongAudioProcessingTest {
 
         val custom = "Selalu rangkum dalam format poin teknis lengkap."
         assertEquals(custom, GeminiPrompts.resolveBaseSystemPrompt("  $custom  "))
+    }
+
+    @Test
+    fun askMeetingPrompt_prioritizesVerbatimTranscriptOverSummary() {
+        val meeting = MeetingEntity(
+            id = "m1",
+            title = "Nextphone Launch",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L,
+            overview = "Brief overview without chip detail."
+        )
+        val chunk = AudioChunkEntity(
+            id = "c1",
+            meetingId = "m1",
+            sequenceIndex = 1,
+            filePath = "/tmp/c1.wav",
+            startOffsetMillis = 120_000L,
+            durationMillis = 120_000L,
+            fileSizeBytes = 1000L,
+            extractedJson = """{"transcript":"Kita pakai Snapdragon 680 fabrikasi 6 nanometer.","summaryNotes":"Diskusi prosesor."}""",
+            updatedAtMillis = 2000L
+        )
+        val prompt = GeminiPrompts.buildAskMeetingPrompt(
+            details = MeetingWithDetails(meeting = meeting, chunks = listOf(chunk), actionItems = emptyList()),
+            question = "Prosesor apa yang dipakai?",
+            summaryLanguage = SummaryLanguage.ID,
+            appLanguage = AppLanguage.ID
+        )
+        assertTrue(prompt.contains("PRIMARY SOURCE: FULL VERBATIM SEGMENT TRANSCRIPTS"))
+        assertTrue(prompt.contains("Snapdragon 680 fabrikasi 6 nanometer"))
+        assertTrue(prompt.contains("[Segment #1 | 02:00]"))
+        assertFalse(prompt.contains("Brief overview without chip detail."))
     }
 }

@@ -247,69 +247,73 @@ object GeminiPrompts {
         appLanguage: AppLanguage
     ): String {
         val langInstruction = resolveLanguageDirective(summaryLanguage, appLanguage)
-        val contextBlock = buildString {
-            appendLine("Meeting title: ${details.meeting.title}")
+        val transcriptBlock = buildString {
+            details.chunks.sortedBy { it.sequenceIndex }.forEach { chunk ->
+                val payload = parseChunkExtractionOrNull(chunk.extractedJson)
+                val ts = MeetingRepository.formatTimestamp(chunk.startOffsetMillis)
+                if (payload != null) {
+                    val verbatim = payload.transcript.trim()
+                    val notes = payload.summaryNotes.trim()
+                    if (verbatim.isNotBlank() || notes.isNotBlank()) {
+                        appendLine("[Segment #${chunk.sequenceIndex} | $ts]")
+                        if (verbatim.isNotBlank()) {
+                            appendLine(verbatim)
+                        } else {
+                            appendLine(notes)
+                        }
+                        if (notes.isNotBlank() && verbatim.isNotBlank()) {
+                            appendLine("Segment notes: $notes")
+                        }
+                        appendLine()
+                    }
+                } else if (chunk.transcriptPreview.isNotBlank()) {
+                    appendLine("[Segment #${chunk.sequenceIndex} | $ts]")
+                    appendLine(chunk.transcriptPreview.trim())
+                    appendLine()
+                }
+            }
+        }
+
+        val supportingBlock = buildString {
             if (details.meeting.participants.isNotEmpty()) {
                 appendLine("Participants: ${details.meeting.participants.joinToString(", ")}")
             }
-            if (details.meeting.agenda.isNotEmpty()) {
-                appendLine("Agenda: ${details.meeting.agenda.joinToString("; ")}")
-            }
-            if (details.meeting.overview.isNotBlank()) {
-                appendLine("Overview: ${details.meeting.overview}")
-            }
-            if (details.meeting.discussionTopics.isNotEmpty()) {
-                appendLine("Discussion Topics:")
-                details.meeting.discussionTopics.forEach { t ->
-                    appendLine("- ${t.topic}: ${t.summary} ${if (t.outcome.isNotBlank()) "(Outcome: ${t.outcome})" else ""}")
+            if (details.bookmarks.isNotEmpty()) {
+                appendLine("Marked moments:")
+                details.bookmarks.sortedBy { it.offsetMillis }.forEach { bm ->
+                    appendLine("- [${MeetingRepository.formatTimestamp(bm.offsetMillis)}] ${bm.note}")
                 }
             }
             if (details.meeting.decisions.isNotEmpty()) {
-                appendLine("Decisions:")
+                appendLine("Recorded decisions:")
                 details.meeting.decisions.forEachIndexed { idx, d ->
                     appendLine("${idx + 1}. $d")
                 }
             }
             if (details.actionItems.isNotEmpty()) {
-                appendLine("Action Items:")
+                appendLine("Recorded action items:")
                 details.actionItems.sortedBy { it.sortOrder }.forEach { a ->
                     val status = if (a.isCompleted) "done" else "open"
                     appendLine("- [$status] ${a.description} (${a.owner} ${a.dueHint})")
                 }
             }
-            if (details.meeting.openIssues.isNotEmpty()) {
-                appendLine("Open Issues:")
-                details.meeting.openIssues.forEach { issue -> appendLine("- $issue") }
-            }
-            if (details.bookmarks.isNotEmpty()) {
-                appendLine("Bookmarks:")
-                details.bookmarks.sortedBy { it.offsetMillis }.forEach { bm ->
-                    appendLine("- [${MeetingRepository.formatTimestamp(bm.offsetMillis)}] ${bm.note}")
-                }
-            }
-            appendLine("Segment transcripts and notes:")
-            details.chunks.sortedBy { it.sequenceIndex }.forEach { chunk ->
-                val payload = parseChunkExtractionOrNull(chunk.extractedJson)
-                if (payload != null) {
-                    val ts = MeetingRepository.formatTimestamp(chunk.startOffsetMillis)
-                    appendLine("[Segment #${chunk.sequenceIndex} at $ts]")
-                    if (payload.transcript.isNotBlank()) appendLine("Transcript: ${payload.transcript}")
-                    if (payload.summaryNotes.isNotBlank()) appendLine("Notes: ${payload.summaryNotes}")
-                }
-            }
         }
 
         return """
-            Answer the user's question strictly using the meeting record below.
-            If the answer is not in the meeting record, state plainly that it was not mentioned in this meeting.
+            Answer the user's question about the meeting "${details.meeting.title}" by searching PRIMARILY inside the FULL VERBATIM TRANSCRIPTS below.
+            Do NOT rely only on a high-level summary; look directly through every segment transcript to find exact figures, specs, names, quotes, reasoning, and details.
+            Only state that a detail was not mentioned if it truly does not appear anywhere in the transcripts or supporting records below.
+
             Rules:
             - $langInstruction
-            - Keep the answer direct, factual, and concise (2 to 6 sentences or short bullet list if listing items).
+            - Cite exact numbers, product/feature specs, quotes, and segment timestamps (e.g. [04:00]) from the transcripts whenever relevant.
+            - Give a complete, direct, factual answer (use concise bullet points when multiple details or figures answer the question).
+            - Never invent information not present in the transcripts.
             - Do not use em dashes.
 
-            Meeting record:
-            $contextBlock
-
+            === PRIMARY SOURCE: FULL VERBATIM SEGMENT TRANSCRIPTS ===
+            ${transcriptBlock.ifBlank { details.meeting.overview.ifBlank { "(No verbatim transcript segments available yet.)" } }}
+            ${if (supportingBlock.isNotBlank()) "=== SUPPORTING METADATA (SECONDARY REFERENCE ONLY) ===\n$supportingBlock" else ""}
             User question:
             $question
         """.trimIndent()
