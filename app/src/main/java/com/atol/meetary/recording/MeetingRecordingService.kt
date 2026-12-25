@@ -61,11 +61,12 @@ class MeetingRecordingService : Service() {
             ACTION_START -> {
                 val requestedTitle = intent.getStringExtra(EXTRA_MEETING_TITLE).orEmpty()
                 val projectTag = intent.getStringExtra(EXTRA_PROJECT_TAG).orEmpty()
+                val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
                 val templateRaw = intent.getStringExtra(EXTRA_TEMPLATE)
                 val template = templateRaw?.let {
                     runCatching { MeetingTemplate.valueOf(it) }.getOrNull()
                 }
-                handleStart(requestedTitle, projectTag, template)
+                handleStart(requestedTitle, projectTag, template, projectId)
             }
             ACTION_PAUSE -> handlePause()
             ACTION_RESUME -> handleResume()
@@ -85,7 +86,8 @@ class MeetingRecordingService : Service() {
     private fun handleStart(
         requestedTitle: String,
         projectTag: String,
-        template: MeetingTemplate?
+        template: MeetingTemplate?,
+        projectId: String?
     ) {
         if (activeMeetingId != null) return
 
@@ -96,7 +98,8 @@ class MeetingRecordingService : Service() {
             val meeting = repository.createMeetingSession(
                 initialTitle = requestedTitle,
                 projectTag = projectTag,
-                template = template
+                template = template,
+                projectId = projectId
             )
             activeMeetingId = meeting.id
             activeMeetingTitle = meeting.title
@@ -388,6 +391,7 @@ class MeetingRecordingService : Service() {
         const val ACTION_STOP = "com.atol.meetary.action.STOP"
         const val EXTRA_MEETING_TITLE = "extra_meeting_title"
         const val EXTRA_PROJECT_TAG = "extra_project_tag"
+        const val EXTRA_PROJECT_ID = "extra_project_id"
         const val EXTRA_TEMPLATE = "extra_template"
 
         private const val CHANNEL_ID = "meetary_recording_channel"

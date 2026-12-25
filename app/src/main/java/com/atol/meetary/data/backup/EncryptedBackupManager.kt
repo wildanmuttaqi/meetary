@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.Uri
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.AudioChunkEntity
+import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingDao
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingQaEntity
+import com.atol.meetary.data.local.ProjectEntity
 import com.atol.meetary.data.local.TokenUsageEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,9 +26,11 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class MeetaryBackupSnapshot(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAtMillis: Long = System.currentTimeMillis(),
+    val projects: List<ProjectEntity> = emptyList(),
     val meetings: List<MeetingEntity> = emptyList(),
+    val documents: List<DocumentBreakdownEntity> = emptyList(),
     val chunks: List<AudioChunkEntity> = emptyList(),
     val actionItems: List<ActionItemEntity> = emptyList(),
     val bookmarks: List<MeetingBookmarkEntity> = emptyList(),
@@ -93,7 +97,9 @@ object EncryptedBackupManager {
         passphrase: String
     ): Int = withContext(Dispatchers.IO) {
         val snapshot = MeetaryBackupSnapshot(
+            projects = dao.getAllProjects(),
             meetings = dao.getAllMeetings(),
+            documents = dao.getAllDocumentBreakdowns(),
             chunks = dao.getAllChunks(),
             actionItems = dao.getAllActionItems(),
             bookmarks = dao.getAllBookmarks(),
@@ -117,7 +123,9 @@ object EncryptedBackupManager {
             ?: error("Cannot read selected backup file")
         val snapshot = decryptSnapshot(bytes, passphrase)
         dao.restoreBackupData(
+            projects = snapshot.projects,
             meetings = snapshot.meetings,
+            documents = snapshot.documents,
             chunks = snapshot.chunks,
             actionItems = snapshot.actionItems,
             bookmarks = snapshot.bookmarks,

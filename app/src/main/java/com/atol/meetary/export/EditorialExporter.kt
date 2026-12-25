@@ -7,11 +7,16 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import androidx.core.content.FileProvider
+import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.data.repository.SummaryMarkdownFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,9 +29,10 @@ object EditorialExporter {
         details: MeetingWithDetails
     ) = withContext(Dispatchers.IO) {
         val markdown = SummaryMarkdownFormatter.format(details)
-        context.contentResolver.openOutputStream(uri)?.use { out ->
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(markdown.toByteArray(Charsets.UTF_8))
-        } ?: error("Cannot write to target file")
+            out.flush()
+        } ?: error("Cannot open target file for Markdown export")
     }
 
     suspend fun writeEditorialPdfToUri(
@@ -37,265 +43,457 @@ object EditorialExporter {
         val document = PdfDocument()
         try {
             renderEditorialMomPdf(document, details)
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                 document.writeTo(out)
-            } ?: error("Cannot write PDF to target file")
+                out.flush()
+            } ?: error("Cannot open target file for PDF export")
         } finally {
             document.close()
         }
     }
 
+    suspend fun createShareableMomPdfUri(
+        context: Context,
+        details: MeetingWithDetails
+    ): Uri = withContext(Dispatchers.IO) {
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeName = details.meeting.title
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifBlank { "meetary-mom" }
+            .take(48)
+        val outFile = File(exportsDir, "$safeName.pdf")
+        val document = PdfDocument()
+        try {
+            renderEditorialMomPdf(document, details)
+            FileOutputStream(outFile).use { fos ->
+                document.writeTo(fos)
+                fos.flush()
+            }
+        } finally {
+            document.close()
+        }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+    }
+
+    suspend fun writeMindMapPdfToUri(
+        context: Context,
+        uri: Uri,
+        breakdown: DocumentBreakdownEntity
+    ) = withContext(Dispatchers.IO) {
+        val document = PdfDocument()
+        try {
+            renderMindMapPdf(document, breakdown)
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                document.writeTo(out)
+                out.flush()
+            } ?: error("Cannot open target file for Mind Map PDF export")
+        } finally {
+            document.close()
+        }
+    }
+
+    suspend fun createShareableMindMapPdfUri(
+        context: Context,
+        breakdown: DocumentBreakdownEntity
+    ): Uri = withContext(Dispatchers.IO) {
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeName = breakdown.title
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifBlank { "meetary-mindmap" }
+            .take(48)
+        val outFile = File(exportsDir, "$safeName-mindmap.pdf")
+        val document = PdfDocument()
+        try {
+            renderMindMapPdf(document, breakdown)
+            FileOutputStream(outFile).use { fos ->
+                document.writeTo(fos)
+                fos.flush()
+            }
+        } finally {
+            document.close()
+        }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+    }
+
+    fun formatMindMapAsMarkdown(breakdown: DocumentBreakdownEntity): String = buildString {
+        appendLine("# Breakdown & Mind Map: ${breakdown.title}")
+        if (breakdown.sourceFileName.isNotBlank()) {
+            appendLine("- **Sumber / Source:** ${breakdown.sourceFileName}")
+        }
+        appendLine()
+        if (breakdown.documentSummary.isNotBlank()) {
+            appendLine("## Ringkasan Dokumen")
+            appendLine(breakdown.documentSummary)
+            appendLine()
+        }
+        if (breakdown.processSteps.isNotEmpty()) {
+            appendLine("## Alur & Tahapan Utama")
+            breakdown.processSteps.forEachIndexed { idx, step ->
+                appendLine("${idx + 1}. $step")
+            }
+            appendLine()
+        }
+        appendLine("## Pohon Mind Map")
+        appendMindMapOutline(this, breakdown.mindMapRoot, 0)
+        appendLine()
+        if (breakdown.brainstormPrompts.isNotEmpty()) {
+            appendLine("## Pertanyaan & Ide Brainstorming")
+            breakdown.brainstormPrompts.forEach { prompt ->
+                appendLine("- $prompt")
+            }
+            appendLine()
+        }
+        appendLine("## Mermaid Mindmap")
+        appendLine("```mermaid")
+        appendLine("mindmap")
+        appendMermaidNodes(this, breakdown.mindMapRoot, 1)
+        appendLine("```")
+    }.trim()
+
+    private fun appendMindMapOutline(sb: StringBuilder, node: MindMapNode, depth: Int) {
+        if (node.label.isBlank()) return
+        val indent = "  ".repeat(depth)
+        val noteSuffix = if (node.note.isNotBlank()) ": ${node.note}" else ""
+        sb.appendLine("$indent- ${node.label}$noteSuffix")
+        node.children.forEach { child -> appendMindMapOutline(sb, child, depth + 1) }
+    }
+
+    private fun appendMermaidNodes(sb: StringBuilder, node: MindMapNode, depth: Int) {
+        if (node.label.isBlank()) return
+        val indent = "  ".repeat(depth)
+        val safe = node.label.replace("\"", "'").replace("(", "").replace(")", "").replace("[", "").replace("]", "")
+        if (depth == 1) {
+            sb.appendLine("${indent}root(($safe))")
+        } else {
+            sb.appendLine("$indent$safe")
+        }
+        node.children.forEach { child -> appendMermaidNodes(sb, child, depth + 1) }
+    }
+
     private fun renderEditorialMomPdf(document: PdfDocument, details: MeetingWithDetails) {
-        val pageWidth = 595
-        val pageHeight = 842
-        val marginX = 48f
-        val maxWidth = pageWidth - (marginX * 2f)
-        val bottomLimit = pageHeight - 54f
-
-        val paperColor = Color.parseColor("#F9F6F0")
-        val inkColor = Color.parseColor("#1C1917")
-        val mutedColor = Color.parseColor("#57524C")
-        val ruleColor = Color.parseColor("#DBD3C6")
-        val slateColor = Color.parseColor("#2F4858")
-        val terracottaColor = Color.parseColor("#B83B2A")
-
-        val bgPaint = Paint().apply { color = paperColor; style = Paint.Style.FILL }
-        val dotPaint = Paint().apply { color = terracottaColor; style = Paint.Style.FILL; isAntiAlias = true }
-        val rulePaint = Paint().apply { color = ruleColor; strokeWidth = 1f }
-        val brandPaint = Paint().apply {
-            color = mutedColor
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textSize = 10.5f
-            isAntiAlias = true
-        }
-        val metaPaint = Paint().apply {
-            color = mutedColor
-            typeface = Typeface.MONOSPACE
-            textSize = 9.5f
-            isAntiAlias = true
-        }
-        val titlePaint = Paint().apply {
-            color = inkColor
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textSize = 21f
-            isAntiAlias = true
-        }
-        val headingPaint = Paint().apply {
-            color = inkColor
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textSize = 14f
-            isAntiAlias = true
-        }
-        val subheadingPaint = Paint().apply {
-            color = slateColor
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textSize = 11.5f
-            isAntiAlias = true
-        }
-        val bodyPaint = Paint().apply {
-            color = inkColor
-            typeface = Typeface.SANS_SERIF
-            textSize = 10.8f
-            isAntiAlias = true
-        }
-        val mutedBodyPaint = Paint().apply {
-            color = mutedColor
-            typeface = Typeface.SANS_SERIF
-            textSize = 10.2f
-            isAntiAlias = true
-        }
-        val accentNumPaint = Paint().apply {
-            color = slateColor
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textSize = 10f
-            isAntiAlias = true
-        }
-
-        var pageNumber = 1
-        var currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-        var canvas: Canvas = currentPage.canvas
-        canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), bgPaint)
-        var cursorY = 50f
-
-        fun startNewPage() {
-            document.finishPage(currentPage)
-            pageNumber += 1
-            currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            canvas = currentPage.canvas
-            canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), bgPaint)
-            cursorY = 52f
-        }
-
-        fun ensureSpace(neededHeight: Float) {
-            if (cursorY + neededHeight > bottomLimit) {
-                startNewPage()
-            }
-        }
-
-        fun drawWrappedLines(
-            text: String,
-            paint: Paint,
-            startX: Float,
-            availableWidth: Float,
-            lineHeight: Float
-        ) {
-            text.split("\n").forEach { paragraph ->
-                if (paragraph.isBlank()) {
-                    cursorY += lineHeight * 0.55f
-                    return@forEach
-                }
-                val words = paragraph.trim().split(Regex("\\s+"))
-                var line = StringBuilder()
-                for (word in words) {
-                    val candidate = if (line.isEmpty()) word else "$line $word"
-                    if (paint.measureText(candidate) <= availableWidth) {
-                        line = StringBuilder(candidate)
-                    } else {
-                        ensureSpace(lineHeight)
-                        canvas.drawText(line.toString(), startX, cursorY, paint)
-                        cursorY += lineHeight
-                        line = StringBuilder(word)
-                    }
-                }
-                if (line.isNotEmpty()) {
-                    ensureSpace(lineHeight)
-                    canvas.drawText(line.toString(), startX, cursorY, paint)
-                    cursorY += lineHeight
-                }
-            }
-        }
-
-        fun drawSectionDivider() {
-            cursorY += 10f
-            ensureSpace(22f)
-            canvas.drawLine(marginX, cursorY, pageWidth - marginX, cursorY, rulePaint)
-            cursorY += 20f
-        }
-
-        // Formal MoM Masthead
-        canvas.drawCircle(marginX + 4f, cursorY - 4f, 4f, dotPaint)
-        canvas.drawText("MEETARY  |  MINUTES OF MEETING (MoM)", marginX + 14f, cursorY, brandPaint)
-        val dateText = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-            .format(Date(details.meeting.createdAtMillis))
-        val metaLine = buildString {
-            append(dateText)
-            append("  |  ")
-            append(MeetingRepository.formatTimestamp(details.meeting.durationMillis))
-            if (details.meeting.projectTag.isNotBlank()) {
+        val writer = EditorialPdfWriter(document)
+        writer.drawMasthead(
+            label = "MEETARY  |  MINUTES OF MEETING (MoM)",
+            meta = buildString {
+                append(SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(details.meeting.createdAtMillis)))
                 append("  |  ")
-                append(details.meeting.projectTag)
-            }
-        }
-        cursorY += 18f
-        canvas.drawText(metaLine, marginX, cursorY, metaPaint)
-        cursorY += 26f
-
-        drawWrappedLines(details.meeting.title, titlePaint, marginX, maxWidth, 26f)
+                append(MeetingRepository.formatTimestamp(details.meeting.durationMillis))
+                if (details.meeting.projectTag.isNotBlank()) {
+                    append("  |  ")
+                    append(details.meeting.projectTag)
+                }
+            },
+            title = details.meeting.title
+        )
 
         if (details.meeting.participants.isNotEmpty()) {
-            cursorY += 6f
-            drawWrappedLines(
-                "Peserta / Participants: ${details.meeting.participants.joinToString(", ")}",
-                mutedBodyPaint,
-                marginX,
-                maxWidth,
-                14.5f
-            )
+            writer.drawMutedLine("Peserta / Participants: ${details.meeting.participants.joinToString(", ")}")
         }
-
         if (details.meeting.agenda.isNotEmpty()) {
-            cursorY += 4f
-            drawWrappedLines(
-                "Agenda: ${details.meeting.agenda.joinToString("  |  ")}",
-                mutedBodyPaint,
-                marginX,
-                maxWidth,
-                14.5f
-            )
+            writer.drawMutedLine("Agenda: ${details.meeting.agenda.joinToString("  |  ")}")
         }
-
-        drawSectionDivider()
+        writer.drawDivider()
 
         if (details.meeting.overview.isNotBlank()) {
-            ensureSpace(38f)
-            canvas.drawText("Ikhtisar / Overview", marginX, cursorY, headingPaint)
-            cursorY += 17f
-            drawWrappedLines(details.meeting.overview, bodyPaint, marginX, maxWidth, 16f)
-            drawSectionDivider()
+            writer.drawSectionHeading("Ikhtisar / Overview")
+            writer.drawParagraph(details.meeting.overview)
+            writer.drawDivider()
         }
 
         if (details.meeting.discussionTopics.isNotEmpty()) {
-            ensureSpace(38f)
-            canvas.drawText("Pembahasan per Topik / Discussion Points", marginX, cursorY, headingPaint)
-            cursorY += 18f
+            writer.drawSectionHeading("Pembahasan per Topik / Discussion Points")
             details.meeting.discussionTopics.forEachIndexed { idx, topic ->
-                ensureSpace(34f)
-                drawWrappedLines("${idx + 1}. ${topic.topic}", subheadingPaint, marginX, maxWidth, 15.5f)
-                if (topic.summary.isNotBlank()) {
-                    drawWrappedLines(topic.summary, bodyPaint, marginX + 12f, maxWidth - 12f, 15.5f)
-                }
-                if (topic.outcome.isNotBlank()) {
-                    drawWrappedLines("Kesimpulan: ${topic.outcome}", mutedBodyPaint, marginX + 12f, maxWidth - 12f, 14.5f)
-                }
-                cursorY += 6f
+                writer.drawSubheading("${idx + 1}. ${topic.topic}")
+                if (topic.summary.isNotBlank()) writer.drawIndentedParagraph(topic.summary, 12f)
+                if (topic.outcome.isNotBlank()) writer.drawIndentedMuted("Kesimpulan: ${topic.outcome}", 12f)
+                writer.addSpacing(5f)
             }
-            drawSectionDivider()
+            writer.drawDivider()
         }
 
         if (details.meeting.decisions.isNotEmpty()) {
-            ensureSpace(38f)
-            canvas.drawText("Keputusan Utama / Key Decisions", marginX, cursorY, headingPaint)
-            cursorY += 17f
+            writer.drawSectionHeading("Keputusan Utama / Key Decisions")
             details.meeting.decisions.forEachIndexed { idx, decision ->
-                ensureSpace(22f)
-                canvas.drawText("%02d".format(idx + 1), marginX, cursorY, accentNumPaint)
-                drawWrappedLines(decision, bodyPaint, marginX + 24f, maxWidth - 24f, 15.5f)
-                cursorY += 4f
+                writer.drawNumberedItem("%02d".format(idx + 1), decision)
             }
-            drawSectionDivider()
+            writer.drawDivider()
         }
 
         if (details.actionItems.isNotEmpty()) {
-            ensureSpace(38f)
-            canvas.drawText("Action Items", marginX, cursorY, headingPaint)
-            cursorY += 17f
+            writer.drawSectionHeading("Action Items")
             details.actionItems.sortedBy { it.sortOrder }.forEach { item ->
-                ensureSpace(26f)
                 val box = if (item.isCompleted) "[x]" else "[ ]"
-                canvas.drawText(box, marginX, cursorY, accentNumPaint)
                 val meta = listOf(item.owner, item.dueHint).filter { it.isNotBlank() }.joinToString(", ")
                 val text = if (meta.isNotBlank()) "${item.description} ($meta)" else item.description
-                drawWrappedLines(text, bodyPaint, marginX + 26f, maxWidth - 26f, 15.5f)
-                cursorY += 4f
+                writer.drawNumberedItem(box, text)
             }
         }
 
         if (details.meeting.openIssues.isNotEmpty()) {
-            drawSectionDivider()
-            ensureSpace(36f)
-            canvas.drawText("Isu Terbuka / Parking Lot", marginX, cursorY, headingPaint)
-            cursorY += 17f
+            writer.drawDivider()
+            writer.drawSectionHeading("Isu Terbuka / Parking Lot")
             details.meeting.openIssues.forEach { issue ->
-                ensureSpace(20f)
-                drawWrappedLines("- $issue", bodyPaint, marginX, maxWidth, 15.5f)
-                cursorY += 3f
+                writer.drawParagraph("- $issue")
             }
         }
 
         if (details.bookmarks.isNotEmpty()) {
-            drawSectionDivider()
-            ensureSpace(36f)
-            canvas.drawText("Momen Ditandai / Bookmarks", marginX, cursorY, headingPaint)
-            cursorY += 17f
+            writer.drawDivider()
+            writer.drawSectionHeading("Momen Ditandai / Bookmarks")
             details.bookmarks.sortedBy { it.offsetMillis }.forEach { bm ->
-                ensureSpace(20f)
                 val ts = MeetingRepository.formatTimestamp(bm.offsetMillis)
-                canvas.drawText(ts, marginX, cursorY, accentNumPaint)
-                drawWrappedLines(bm.note.ifBlank { "Marked moment" }, bodyPaint, marginX + 46f, maxWidth - 46f, 15f)
-                cursorY += 3f
+                writer.drawNumberedItem(ts, bm.note.ifBlank { "Marked moment" }, prefixWidth = 46f)
             }
         }
 
+        writer.finish()
+    }
+
+    private fun renderMindMapPdf(document: PdfDocument, breakdown: DocumentBreakdownEntity) {
+        val writer = EditorialPdfWriter(document)
+        writer.drawMasthead(
+            label = "MEETARY  |  DOCUMENT BREAKDOWN & MIND MAP",
+            meta = buildString {
+                append(SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(breakdown.createdAtMillis)))
+                if (breakdown.sourceFileName.isNotBlank()) {
+                    append("  |  ")
+                    append(breakdown.sourceFileName)
+                }
+            },
+            title = breakdown.title
+        )
+        writer.drawDivider()
+
+        if (breakdown.documentSummary.isNotBlank()) {
+            writer.drawSectionHeading("Ringkasan Dokumen / Overview")
+            writer.drawParagraph(breakdown.documentSummary)
+            writer.drawDivider()
+        }
+
+        if (breakdown.processSteps.isNotEmpty()) {
+            writer.drawSectionHeading("Alur & Tahapan Utama / Workflow Steps")
+            breakdown.processSteps.forEachIndexed { idx, step ->
+                writer.drawNumberedItem("%02d".format(idx + 1), step)
+            }
+            writer.drawDivider()
+        }
+
+        writer.drawSectionHeading("Struktur Mind Map")
+        fun drawNode(node: MindMapNode, depth: Int) {
+            if (node.label.isBlank()) return
+            val indent = (depth * 14f).coerceAtMost(84f)
+            val prefix = when (depth) {
+                0 -> "[ROOT] "
+                1 -> "-> "
+                else -> "- "
+            }
+            val line = if (node.note.isNotBlank()) "$prefix${node.label}: ${node.note}" else "$prefix${node.label}"
+            if (depth <= 1) {
+                writer.drawIndentedSubheading(line, indent)
+            } else {
+                writer.drawIndentedParagraph(line, indent)
+            }
+            node.children.forEach { drawNode(it, depth + 1) }
+        }
+        drawNode(breakdown.mindMapRoot, 0)
+
+        if (breakdown.brainstormPrompts.isNotEmpty()) {
+            writer.drawDivider()
+            writer.drawSectionHeading("Pertanyaan & Ide Brainstorming")
+            breakdown.brainstormPrompts.forEachIndexed { idx, item ->
+                writer.drawNumberedItem("%02d".format(idx + 1), item)
+            }
+        }
+
+        writer.finish()
+    }
+}
+
+private class EditorialPdfWriter(private val document: PdfDocument) {
+    private val pageWidth = 595
+    private val pageHeight = 842
+    private val marginX = 48f
+    private val maxWidth = pageWidth - (marginX * 2f)
+    private val bottomLimit = pageHeight - 54f
+
+    private val bgPaint = Paint().apply { color = Color.parseColor("#F9F6F0"); style = Paint.Style.FILL }
+    private val dotPaint = Paint().apply { color = Color.parseColor("#B83B2A"); style = Paint.Style.FILL; isAntiAlias = true }
+    private val rulePaint = Paint().apply { color = Color.parseColor("#DBD3C6"); strokeWidth = 1f }
+    private val brandPaint = Paint().apply {
+        color = Color.parseColor("#57524C")
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textSize = 10.5f
+        isAntiAlias = true
+    }
+    private val metaPaint = Paint().apply {
+        color = Color.parseColor("#57524C")
+        typeface = Typeface.MONOSPACE
+        textSize = 9.5f
+        isAntiAlias = true
+    }
+    private val titlePaint = Paint().apply {
+        color = Color.parseColor("#1C1917")
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textSize = 21f
+        isAntiAlias = true
+    }
+    private val headingPaint = Paint().apply {
+        color = Color.parseColor("#1C1917")
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textSize = 14f
+        isAntiAlias = true
+    }
+    private val subheadingPaint = Paint().apply {
+        color = Color.parseColor("#2F4858")
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textSize = 11.2f
+        isAntiAlias = true
+    }
+    private val bodyPaint = Paint().apply {
+        color = Color.parseColor("#1C1917")
+        typeface = Typeface.SANS_SERIF
+        textSize = 10.8f
+        isAntiAlias = true
+    }
+    private val mutedPaint = Paint().apply {
+        color = Color.parseColor("#57524C")
+        typeface = Typeface.SANS_SERIF
+        textSize = 10.2f
+        isAntiAlias = true
+    }
+    private val accentNumPaint = Paint().apply {
+        color = Color.parseColor("#2F4858")
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textSize = 10f
+        isAntiAlias = true
+    }
+
+    private var pageNumber = 1
+    private var currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+    private var canvas: Canvas = currentPage.canvas
+    private var cursorY = 50f
+
+    init {
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), bgPaint)
+    }
+
+    fun drawMasthead(label: String, meta: String, title: String) {
+        canvas.drawCircle(marginX + 4f, cursorY - 4f, 4f, dotPaint)
+        canvas.drawText(label, marginX + 14f, cursorY, brandPaint)
+        cursorY += 18f
+        canvas.drawText(meta, marginX, cursorY, metaPaint)
+        cursorY += 26f
+        drawWrappedLines(title, titlePaint, marginX, maxWidth, 26f)
+        cursorY += 4f
+    }
+
+    fun drawMutedLine(text: String) {
+        drawWrappedLines(text, mutedPaint, marginX, maxWidth, 14.5f)
+        cursorY += 3f
+    }
+
+    fun drawSectionHeading(text: String) {
+        ensureSpace(36f)
+        canvas.drawText(text, marginX, cursorY, headingPaint)
+        cursorY += 18f
+    }
+
+    fun drawSubheading(text: String) {
+        ensureSpace(24f)
+        drawWrappedLines(text, subheadingPaint, marginX, maxWidth, 15.5f)
+    }
+
+    fun drawIndentedSubheading(text: String, indent: Float) {
+        ensureSpace(22f)
+        drawWrappedLines(text, subheadingPaint, marginX + indent, maxWidth - indent, 15.5f)
+    }
+
+    fun drawParagraph(text: String) {
+        drawWrappedLines(text, bodyPaint, marginX, maxWidth, 15.8f)
+    }
+
+    fun drawIndentedParagraph(text: String, indent: Float) {
+        drawWrappedLines(text, bodyPaint, marginX + indent, maxWidth - indent, 15.5f)
+    }
+
+    fun drawIndentedMuted(text: String, indent: Float) {
+        drawWrappedLines(text, mutedPaint, marginX + indent, maxWidth - indent, 14.5f)
+    }
+
+    fun drawNumberedItem(prefix: String, text: String, prefixWidth: Float = 26f) {
+        ensureSpace(22f)
+        canvas.drawText(prefix, marginX, cursorY, accentNumPaint)
+        drawWrappedLines(text, bodyPaint, marginX + prefixWidth, maxWidth - prefixWidth, 15.5f)
+        cursorY += 4f
+    }
+
+    fun drawDivider() {
+        cursorY += 10f
+        ensureSpace(22f)
+        canvas.drawLine(marginX, cursorY, pageWidth - marginX, cursorY, rulePaint)
+        cursorY += 20f
+    }
+
+    fun addSpacing(px: Float) {
+        cursorY += px
+    }
+
+    fun finish() {
         document.finishPage(currentPage)
+    }
+
+    private fun startNewPage() {
+        document.finishPage(currentPage)
+        pageNumber += 1
+        currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        canvas = currentPage.canvas
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), bgPaint)
+        cursorY = 52f
+    }
+
+    private fun ensureSpace(neededHeight: Float) {
+        if (cursorY + neededHeight > bottomLimit) {
+            startNewPage()
+        }
+    }
+
+    private fun drawWrappedLines(
+        text: String,
+        paint: Paint,
+        startX: Float,
+        availableWidth: Float,
+        lineHeight: Float
+    ) {
+        val safeWidth = availableWidth.coerceAtLeast(80f)
+        text.split("\n").forEach { paragraph ->
+            if (paragraph.isBlank()) {
+                cursorY += lineHeight * 0.5f
+                return@forEach
+            }
+            val words = paragraph.trim().split(Regex("\\s+"))
+            var line = StringBuilder()
+            for (word in words) {
+                val candidate = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(candidate) <= safeWidth) {
+                    line = StringBuilder(candidate)
+                } else {
+                    if (line.isNotEmpty()) {
+                        ensureSpace(lineHeight)
+                        canvas.drawText(line.toString(), startX, cursorY, paint)
+                        cursorY += lineHeight
+                    }
+                    line = StringBuilder(word)
+                }
+            }
+            if (line.isNotEmpty()) {
+                ensureSpace(lineHeight)
+                canvas.drawText(line.toString(), startX, cursorY, paint)
+                cursorY += lineHeight
+            }
+        }
     }
 }

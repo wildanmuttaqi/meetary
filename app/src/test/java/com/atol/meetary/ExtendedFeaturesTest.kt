@@ -4,15 +4,19 @@ import com.atol.meetary.data.backup.EncryptedBackupManager
 import com.atol.meetary.data.backup.MeetaryBackupSnapshot
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.AppLanguage
+import com.atol.meetary.data.local.DocumentBreakdownEntity
+import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.remote.ChunkExtractionPayload
 import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.data.remote.GeminiPrompts
+import com.atol.meetary.export.EditorialExporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -129,5 +133,60 @@ class ExtendedFeaturesTest {
         assertEquals("gemini-flash-lite-latest", merged.first().id)
         assertTrue(merged.any { it.id == "gemini-3.5-flash-lite" && it.rpmLimit == 15 && it.rpdLimit == 500 })
         assertTrue(merged.any { it.id == "gemini-3.8-flash" && it.rpmLimit == 5 && it.rpdLimit == 20 })
+    }
+
+    @Test
+    fun documentBreakdownParser_assignsUniqueNodeIdsAndFormatsMermaid() {
+        val raw = """
+            {
+              "suggestedTitle": "SOP Onboarding Klien",
+              "documentSummary": "Panduan aktivasi akun klien baru dalam 3 hari kerja.",
+              "processSteps": ["Verifikasi dokumen legal", "Setup akun produksi", "Handover pelatihan"],
+              "brainstormPrompts": ["Apakah verifikasi legal bisa diparalelkan dengan setup sandbox?"],
+              "mindMapRoot": {
+                "label": "Onboarding Klien",
+                "children": [
+                  {
+                    "label": "Tahap Verifikasi",
+                    "category": "process",
+                    "children": [
+                      { "label": "Cek NPWP dan kontrak", "category": "process", "children": [] }
+                    ]
+                  },
+                  {
+                    "label": "Risiko Bottleneck",
+                    "category": "risk",
+                    "children": []
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = GeminiPrompts.parseDocumentBreakdown(raw, "Fallback")
+        assertEquals("SOP Onboarding Klien", parsed.suggestedTitle)
+        assertEquals(3, parsed.processSteps.size)
+        assertEquals(2, parsed.mindMapRoot.children.size)
+        assertEquals("n", parsed.mindMapRoot.id)
+        assertEquals("n_0", parsed.mindMapRoot.children[0].id)
+        assertEquals("n_0_0", parsed.mindMapRoot.children[0].children[0].id)
+
+        val entity = DocumentBreakdownEntity(
+            id = "d1",
+            title = parsed.suggestedTitle,
+            sourceFileName = "sop-onboarding.pdf",
+            documentSummary = parsed.documentSummary,
+            processSteps = parsed.processSteps,
+            brainstormPrompts = parsed.brainstormPrompts,
+            mindMapRoot = parsed.mindMapRoot,
+            status = DocumentBreakdownStatus.COMPLETED,
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L
+        )
+        val md = EditorialExporter.formatMindMapAsMarkdown(entity)
+        assertTrue(md.contains("# Breakdown & Mind Map: SOP Onboarding Klien"))
+        assertTrue(md.contains("```mermaid"))
+        assertTrue(md.contains("root((Onboarding Klien))"))
+        assertTrue(md.contains("Tahap Verifikasi"))
     }
 }

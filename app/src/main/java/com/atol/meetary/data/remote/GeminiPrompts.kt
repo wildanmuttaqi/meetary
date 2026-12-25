@@ -5,6 +5,7 @@ import com.atol.meetary.data.local.DiscussionTopic
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.repository.MeetingRepository
 import kotlinx.serialization.Serializable
@@ -37,6 +38,15 @@ data class FinalSummaryPayload(
     val decisions: List<String> = emptyList(),
     val actionItems: List<ExtractedActionItem> = emptyList(),
     val openIssues: List<String> = emptyList()
+)
+
+@Serializable
+data class DocumentBreakdownPayload(
+    val suggestedTitle: String = "",
+    val documentSummary: String = "",
+    val processSteps: List<String> = emptyList(),
+    val brainstormPrompts: List<String> = emptyList(),
+    val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = "")
 )
 
 object GeminiPrompts {
@@ -313,6 +323,106 @@ object GeminiPrompts {
                 overview = rawText.trim()
             )
         }
+    }
+
+    fun buildDocumentBreakdownPrompt(
+        titleHint: String,
+        documentText: String,
+        summaryLanguage: SummaryLanguage,
+        appLanguage: AppLanguage,
+        glossaryTerms: String = ""
+    ): String {
+        val langInstruction = resolveLanguageDirective(summaryLanguage, appLanguage)
+        val glossaryBlock = if (glossaryTerms.isNotBlank()) {
+            "\nKnown organization terms and roles:\n$glossaryTerms\n"
+        } else {
+            ""
+        }
+        val bodyBlock = if (documentText.isNotBlank()) {
+            "\nDocument text:\n$documentText\n"
+        } else {
+            "\nAnalyze the attached PDF document completely.\n"
+        }
+
+        return """
+            Analyze this SOP, business workflow, or project document (hint title: "$titleHint") and break it down into a structured brainstorming Mind Map.
+            Return ONLY valid JSON matching this exact structure:
+            {
+              "suggestedTitle": "Clear document title (3 to 8 words)",
+              "documentSummary": "Concise 1 to 2 paragraph explanation of the document's goal, scope, and main actors.",
+              "processSteps": ["Ordered end-to-end steps of the SOP or business flow (concise, concrete)."],
+              "brainstormPrompts": ["5 to 8 sharp brainstorming questions, edge cases, bottleneck checks, or improvement ideas grounded in this document."],
+              "mindMapRoot": {
+                "id": "root",
+                "label": "Central topic of the document (short)",
+                "note": "One-sentence core purpose",
+                "category": "root",
+                "children": [
+                  {
+                    "id": "b1",
+                    "label": "Main branch (e.g. Aktor & Peran, Alur Proses, Risiko & Kontrol, Ide Pengembangan)",
+                    "note": "Short explanation of this branch",
+                    "category": "process | role | risk | idea | question",
+                    "children": [
+                      {
+                        "id": "b1_1",
+                        "label": "Concise sub-node label (3 to 8 words)",
+                        "note": "Specific detail or brainstorming angle from the document",
+                        "category": "process | role | risk | idea | question",
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+            $glossaryBlock
+            Rules:
+            - $langInstruction
+            - Build 4 to 6 meaningful top-level mind map branches, each with 2 to 5 concrete sub-nodes (and optional 3rd-level children where helpful).
+            - Keep node labels short and scannable so they read cleanly on a mobile mind map canvas.
+            - Ground every step, role, and branch in the actual document; mark brainstorming ideas clearly as ideas/questions.
+            - Do not use em dashes in your writing.
+            - Return raw JSON only without markdown fences.
+            $bodyBlock
+        """.trimIndent()
+    }
+
+    fun parseDocumentBreakdown(rawText: String, fallbackTitle: String): DocumentBreakdownPayload {
+        val cleaned = extractJsonObject(rawText)
+        val parsed = runCatching {
+            lenientJson.decodeFromString<DocumentBreakdownPayload>(cleaned)
+        }.getOrElse {
+            DocumentBreakdownPayload(
+                suggestedTitle = fallbackTitle,
+                documentSummary = rawText.trim().take(2000),
+                mindMapRoot = MindMapNode(id = "root", label = fallbackTitle)
+            )
+        }
+        val normalizedRoot = assignUniqueNodeIds(
+            node = if (parsed.mindMapRoot.label.isBlank()) {
+                parsed.mindMapRoot.copy(label = parsed.suggestedTitle.ifBlank { fallbackTitle })
+            } else {
+                parsed.mindMapRoot
+            },
+            prefix = "n"
+        )
+        return parsed.copy(
+            suggestedTitle = parsed.suggestedTitle.ifBlank { fallbackTitle },
+            mindMapRoot = normalizedRoot
+        )
+    }
+
+    private fun assignUniqueNodeIds(node: MindMapNode, prefix: String): MindMapNode {
+        val fixedChildren = node.children.mapIndexed { idx, child ->
+            assignUniqueNodeIds(child, "${prefix}_$idx")
+        }
+        return node.copy(
+            id = prefix,
+            label = node.label.trim(),
+            note = node.note.trim(),
+            children = fixedChildren
+        )
     }
 
     internal fun extractJsonObject(raw: String): String {

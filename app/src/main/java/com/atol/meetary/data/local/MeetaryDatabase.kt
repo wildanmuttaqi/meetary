@@ -10,14 +10,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
+        ProjectEntity::class,
         MeetingEntity::class,
+        DocumentBreakdownEntity::class,
         AudioChunkEntity::class,
         ActionItemEntity::class,
         MeetingBookmarkEntity::class,
         MeetingQaEntity::class,
         TokenUsageEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(MeetaryConverters::class)
@@ -88,6 +90,47 @@ abstract class MeetaryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS projects (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE meetings ADD COLUMN projectId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_meetings_projectId ON meetings(projectId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS document_breakdowns (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        projectId TEXT,
+                        title TEXT NOT NULL,
+                        sourceFileName TEXT NOT NULL,
+                        sourceMimeType TEXT NOT NULL,
+                        sourceTextExcerpt TEXT NOT NULL,
+                        documentSummary TEXT NOT NULL,
+                        processSteps TEXT NOT NULL,
+                        brainstormPrompts TEXT NOT NULL,
+                        mindMapRoot TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        errorMessage TEXT,
+                        modelUsed TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_document_breakdowns_projectId ON document_breakdowns(projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_document_breakdowns_createdAtMillis ON document_breakdowns(createdAtMillis)")
+            }
+        }
+
         fun getInstance(context: Context): MeetaryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -95,7 +138,7 @@ abstract class MeetaryDatabase : RoomDatabase() {
                     MeetaryDatabase::class.java,
                     "meetary.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

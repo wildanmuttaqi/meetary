@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unified Meetary mark inside a 64x64 viewport matching the adaptive launcher icon 1:1 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Editorial charcoal M monogram -->
+    <path
+        android:fillColor="#1C1917"
+        android:pathData="M14,47V18h6.2L32,35.8L43.8,18H50v29h-5.8V28.4L33.8,43.8h-3.6L19.8,28.4V47H14z" />
+    <!-- Refined serif terminals -->
+    <path
+        android:fillColor="#1C1917"
+        android:pathData="M11.5,17h10v2.4h-10zM42.5,17h10v2.4h-10zM11.5,45.6h10.8V48H11.5zM41.7,45.6h10.8V48H41.7z" />
+    <!-- Terracotta recording dot tucked cleanly above the right stem -->
+    <path
+        android:fillColor="#B83B2A"
+        android:pathData="M50.5,12.5m-4.3,0a4.3,4.3 0,1 1,8.6 0a4.3,4.3 0,1 1,-8.6 0" />
+</vector>

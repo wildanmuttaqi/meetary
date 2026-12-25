@@ -27,6 +27,12 @@ enum class ChunkStatus {
     SKIPPED_SILENT
 }
 
+enum class DocumentBreakdownStatus {
+    ANALYZING,
+    COMPLETED,
+    FAILED
+}
+
 enum class MeetingTemplate {
     GENERAL,
     STANDUP,
@@ -38,7 +44,8 @@ enum class MeetingTemplate {
 enum class TokenOperation {
     CHUNK,
     SUMMARY,
-    QA
+    QA,
+    DOCUMENT
 }
 
 enum class ThemePreference {
@@ -67,7 +74,35 @@ data class DiscussionTopic(
 )
 
 @Serializable
-@Entity(tableName = "meetings")
+data class MindMapNode(
+    val id: String = "root",
+    val label: String = "",
+    val note: String = "",
+    val category: String = "",
+    val children: List<MindMapNode> = emptyList()
+)
+
+@Serializable
+@Entity(tableName = "projects")
+data class ProjectEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String = "",
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)
+
+data class ProjectListItem(
+    @Embedded val project: ProjectEntity,
+    val meetingCount: Int,
+    val documentCount: Int
+)
+
+@Serializable
+@Entity(
+    tableName = "meetings",
+    indices = [Index("projectId")]
+)
 data class MeetingEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -84,7 +119,31 @@ data class MeetingEntity(
     val participants: List<String> = emptyList(),
     val agenda: List<String> = emptyList(),
     val discussionTopics: List<DiscussionTopic> = emptyList(),
-    val openIssues: List<String> = emptyList()
+    val openIssues: List<String> = emptyList(),
+    val projectId: String? = null
+)
+
+@Serializable
+@Entity(
+    tableName = "document_breakdowns",
+    indices = [Index("projectId"), Index("createdAtMillis")]
+)
+data class DocumentBreakdownEntity(
+    @PrimaryKey val id: String,
+    val projectId: String? = null,
+    val title: String,
+    val sourceFileName: String = "",
+    val sourceMimeType: String = "text/plain",
+    val sourceTextExcerpt: String = "",
+    val documentSummary: String = "",
+    val processSteps: List<String> = emptyList(),
+    val brainstormPrompts: List<String> = emptyList(),
+    val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = ""),
+    val status: DocumentBreakdownStatus = DocumentBreakdownStatus.ANALYZING,
+    val errorMessage: String? = null,
+    val modelUsed: String = GeminiModelCatalog.DEFAULT_MODEL_ID,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
 )
 
 @Serializable
@@ -261,6 +320,13 @@ class MeetaryConverters {
         if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<DiscussionTopic>>(raw) }.getOrDefault(emptyList())
 
     @TypeConverter
+    fun fromMindMapNode(node: MindMapNode): String = json.encodeToString(node)
+
+    @TypeConverter
+    fun toMindMapNode(raw: String): MindMapNode =
+        if (raw.isBlank()) MindMapNode() else runCatching { json.decodeFromString<MindMapNode>(raw) }.getOrDefault(MindMapNode())
+
+    @TypeConverter
     fun fromMeetingStatus(status: MeetingStatus): String = status.name
 
     @TypeConverter
@@ -273,6 +339,13 @@ class MeetaryConverters {
     @TypeConverter
     fun toChunkStatus(raw: String): ChunkStatus =
         runCatching { ChunkStatus.valueOf(raw) }.getOrDefault(ChunkStatus.FAILED)
+
+    @TypeConverter
+    fun fromDocumentBreakdownStatus(status: DocumentBreakdownStatus): String = status.name
+
+    @TypeConverter
+    fun toDocumentBreakdownStatus(raw: String): DocumentBreakdownStatus =
+        runCatching { DocumentBreakdownStatus.valueOf(raw) }.getOrDefault(DocumentBreakdownStatus.FAILED)
 
     @TypeConverter
     fun fromMeetingTemplate(template: MeetingTemplate): String = template.name

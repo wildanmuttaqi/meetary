@@ -153,16 +153,16 @@ fun DetailScreen(
     val exportMarkdownLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
-        if (uri != null && readyDetails != null) {
-            viewModel.exportMarkdown(uri, readyDetails, strings.exportedSnackbar)
+        if (uri != null) {
+            viewModel.exportMarkdown(uri, strings.exportedSnackbar)
         }
     }
 
     val exportPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
-        if (uri != null && readyDetails != null) {
-            viewModel.exportPdf(uri, readyDetails, strings.exportedSnackbar)
+        if (uri != null) {
+            viewModel.exportPdf(uri, strings.exportedSnackbar)
         }
     }
 
@@ -176,6 +176,15 @@ fun DetailScreen(
                 when (event) {
                     DetailNavEvent.Deleted -> onBack()
                     is DetailNavEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                    is DetailNavEvent.SharePdfUri -> {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_SUBJECT, event.title)
+                            putExtra(Intent.EXTRA_STREAM, event.uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, strings.sharePdfCta))
+                    }
                 }
             }
         }
@@ -697,6 +706,13 @@ fun DetailScreen(
                                             showOverflowMenu = false
                                             val slug = sanitizeFileName(readyDetails.meeting.title)
                                             exportPdfLauncher.launch("$slug.pdf")
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.sharePdfCta, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.sharePdfDirectly()
                                         }
                                     )
                                     DropdownMenuItem(

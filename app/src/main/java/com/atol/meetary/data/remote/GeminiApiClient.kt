@@ -293,6 +293,36 @@ class GeminiApiClient(
         executeGenerateContent(apiKey, modelId, payload)
     }
 
+    suspend fun analyzeDocumentBreakdown(
+        apiKey: String,
+        modelId: String,
+        prompt: String,
+        fallbackTitle: String,
+        pdfBytes: ByteArray? = null
+    ): GeminiCallResult<DocumentBreakdownPayload> = withContext(Dispatchers.IO) {
+        val parts = buildList {
+            if (pdfBytes != null && pdfBytes.isNotEmpty()) {
+                add(
+                    GeminiPart(
+                        inlineData = InlineData(
+                            mimeType = "application/pdf",
+                            data = Base64.encodeToString(pdfBytes, Base64.NO_WRAP)
+                        )
+                    )
+                )
+            }
+            add(GeminiPart(text = prompt))
+        }
+        val payload = GenerateContentRequest(
+            contents = listOf(GeminiContent(parts = parts))
+        )
+        val result = executeGenerateContent(apiKey, modelId, payload)
+        GeminiCallResult(
+            value = GeminiPrompts.parseDocumentBreakdown(result.value, fallbackTitle),
+            usage = result.usage
+        )
+    }
+
     private fun executeGenerateContent(
         apiKey: String,
         modelId: String,

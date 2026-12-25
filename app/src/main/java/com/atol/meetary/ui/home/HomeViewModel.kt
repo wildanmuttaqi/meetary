@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.atol.meetary.AppContainer
+import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingListItem
+import com.atol.meetary.data.local.ProjectListItem
 import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.recording.RecordingSessionState
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +23,8 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val meetings: List<MeetingListItem> = emptyList(),
     val filteredMeetings: List<MeetingListItem> = emptyList(),
+    val documents: List<DocumentBreakdownEntity> = emptyList(),
+    val projects: List<ProjectListItem> = emptyList(),
     val projectTags: List<String> = emptyList(),
     val selectedTag: String = "",
     val searchQuery: String = "",
@@ -33,6 +37,8 @@ data class HomeUiState(
 
 sealed interface HomeNavEvent {
     data class OpenImportedMeeting(val meetingId: String) : HomeNavEvent
+    data class OpenDocumentBreakdown(val docId: String) : HomeNavEvent
+    data class OpenProject(val projectId: String) : HomeNavEvent
     data class ShowMessage(val message: String) : HomeNavEvent
 }
 
@@ -58,11 +64,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         HomeMetaSnapshot(tags, openCount, hasKey, recording, settings.themePreference)
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val workspaceDataFlow = combine(
         container.repository.observeMeetings(),
+        container.repository.observeAllDocumentBreakdowns(),
+        container.repository.observeProjects()
+    ) { meetings, docs, projects ->
+        Triple(meetings, docs, projects)
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        workspaceDataFlow,
         filterFlow,
         metaFlow
-    ) { meetings, (query, tag, importing), meta ->
+    ) { (meetings, docs, projects), (query, tag, importing), meta ->
         val normalized = query.trim().lowercase()
         val filtered = meetings.filter { item ->
             val tagMatch = tag.isEmpty() || item.meeting.projectTag.equals(tag, ignoreCase = true)
@@ -77,6 +91,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             isLoading = false,
             meetings = meetings,
             filteredMeetings = filtered,
+            documents = docs,
+            projects = projects,
             projectTags = meta.projectTags,
             selectedTag = tag,
             searchQuery = query,
@@ -122,6 +138,48 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
             isImporting.value = false
+        }
+    }
+
+    fun breakdownDocumentUri(uri: Uri) {
+        if (isImporting.value) return
+        viewModelScope.launch {
+            isImporting.value = true
+            runCatching {
+                container.repository.breakdownDocumentFromUri(uri = uri, projectId = null)
+            }.onSuccess { docId ->
+                eventsChannel.send(HomeNavEvent.OpenDocumentBreakdown(docId))
+            }.onFailure { err ->
+                eventsChannel.send(
+                    HomeNavEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed")
+                )
+            }
+            isImporting.value = false
+        }
+    }
+
+    fun breakdownPastedDocument(title: String, rawText: String) {
+        if (isImporting.value || rawText.isBlank()) return
+        viewModelScope.launch {
+            isImporting.value = true
+            runCatching {
+                container.repository.breakdownPastedDocument(title, rawText, projectId = null)
+            }.onSuccess { docId ->
+                eventsChannel.send(HomeNavEvent.OpenDocumentBreakdown(docId))
+            }.onFailure { err ->
+                eventsChannel.send(
+                    HomeNavEvent.ShowMessage(err.localizedMessage ?: "Document breakdown failed")
+                )
+            }
+            isImporting.value = false
+        }
+    }
+
+    fun createProject(name: String, description: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val created = container.repository.createProject(name, description)
+            eventsChannel.send(HomeNavEvent.OpenProject(created.id))
         }
     }
 

@@ -308,6 +308,47 @@ fun RecordScreen(
                                     )
                                 )
 
+                                if (state.projects.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Text(
+                                        text = strings.assignProjectCta,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.ink
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = state.selectedProjectId == null,
+                                            onClick = { viewModel.onProjectSelected(null) },
+                                            label = { Text(text = strings.standaloneOption) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = colors.paper,
+                                                labelColor = colors.ink,
+                                                selectedContainerColor = colors.slateInk,
+                                                selectedLabelColor = colors.onSlateInk
+                                            )
+                                        )
+                                        state.projects.forEach { proj ->
+                                            FilterChip(
+                                                selected = state.selectedProjectId == proj.project.id,
+                                                onClick = { viewModel.onProjectSelected(proj.project.id) },
+                                                label = { Text(text = proj.project.name) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = colors.paper,
+                                                    labelColor = colors.ink,
+                                                    selectedContainerColor = colors.slateInk,
+                                                    selectedLabelColor = colors.onSlateInk
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = strings.projectTagLabel,

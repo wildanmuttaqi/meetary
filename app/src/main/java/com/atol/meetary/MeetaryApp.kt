@@ -1,6 +1,7 @@
 package com.atol.meetary
 
 import android.app.Application
+import com.atol.meetary.data.documents.DocumentReader
 import com.atol.meetary.data.local.ApiKeyVault
 import com.atol.meetary.data.local.MeetaryDatabase
 import com.atol.meetary.data.local.SettingsStore
@@ -16,6 +17,7 @@ class AppContainer(application: Application) {
     val settingsStore: SettingsStore = SettingsStore(application)
     val geminiApiClient: GeminiApiClient = GeminiApiClient()
     val audioImportChunker: AudioImportChunker = AudioImportChunker(application)
+    val documentReader: DocumentReader = DocumentReader(application)
     val chunkAudioPlayer: ChunkAudioPlayer = ChunkAudioPlayer()
     val repository: MeetingRepository = MeetingRepository(
         context = application,
@@ -23,7 +25,8 @@ class AppContainer(application: Application) {
         apiKeyVault = apiKeyVault,
         settingsStore = settingsStore,
         geminiApiClient = geminiApiClient,
-        audioImportChunker = audioImportChunker
+        audioImportChunker = audioImportChunker,
+        documentReader = documentReader
     )
     val recordingController: RecordingController = RecordingController(application)
 }

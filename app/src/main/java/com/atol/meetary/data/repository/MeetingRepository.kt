@@ -8,10 +8,13 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.atol.meetary.data.backup.EncryptedBackupManager
+import com.atol.meetary.data.documents.DocumentReader
 import com.atol.meetary.data.local.ActionItemEntity
 import com.atol.meetary.data.local.ApiKeyVault
 import com.atol.meetary.data.local.AudioChunkEntity
 import com.atol.meetary.data.local.ChunkStatus
+import com.atol.meetary.data.local.DocumentBreakdownEntity
+import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingDao
 import com.atol.meetary.data.local.MeetingEntity
@@ -20,7 +23,10 @@ import com.atol.meetary.data.local.MeetingQaEntity
 import com.atol.meetary.data.local.MeetingStatus
 import com.atol.meetary.data.local.MeetingTemplate
 import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.local.OpenActionTaskItem
+import com.atol.meetary.data.local.ProjectEntity
+import com.atol.meetary.data.local.ProjectListItem
 import com.atol.meetary.data.local.SettingsStore
 import com.atol.meetary.data.local.TokenOperation
 import com.atol.meetary.data.local.TokenUsageAggregate
@@ -54,13 +60,301 @@ class MeetingRepository(
     private val apiKeyVault: ApiKeyVault,
     private val settingsStore: SettingsStore,
     private val geminiApiClient: GeminiApiClient,
-    private val audioImportChunker: AudioImportChunker
+    private val audioImportChunker: AudioImportChunker,
+    private val documentReader: DocumentReader
 ) {
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val processingMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
     fun observeMeetings(): Flow<List<MeetingListItem>> = dao.observeMeetingList()
+
+    fun observeMeetingsForProject(projectId: String): Flow<List<MeetingListItem>> =
+        dao.observeMeetingsForProject(projectId)
+
+    fun observeProjects(): Flow<List<ProjectListItem>> = dao.observeProjects()
+
+    fun observeProject(projectId: String): Flow<ProjectEntity?> = dao.observeProject(projectId)
+
+    fun observeAllDocumentBreakdowns(): Flow<List<DocumentBreakdownEntity>> =
+        dao.observeAllDocumentBreakdowns()
+
+    fun observeDocumentBreakdownsForProject(projectId: String): Flow<List<DocumentBreakdownEntity>> =
+        dao.observeDocumentBreakdownsForProject(projectId)
+
+    fun observeDocumentBreakdown(docId: String): Flow<DocumentBreakdownEntity?> =
+        dao.observeDocumentBreakdown(docId)
+
+    suspend fun getMeetingDetails(meetingId: String): MeetingWithDetails? =
+        dao.getMeetingDetails(meetingId)
+
+    suspend fun getDocumentBreakdown(docId: String): DocumentBreakdownEntity? =
+        dao.getDocumentBreakdown(docId)
+
+    suspend fun createProject(name: String, description: String): ProjectEntity {
+        val now = System.currentTimeMillis()
+        val project = ProjectEntity(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            description = description.trim(),
+            createdAtMillis = now,
+            updatedAtMillis = now
+        )
+        dao.insertProject(project)
+        return project
+    }
+
+    suspend fun updateProject(projectId: String, name: String, description: String) {
+        val existing = dao.getProject(projectId) ?: return
+        val cleaned = name.trim()
+        if (cleaned.isEmpty()) return
+        dao.updateProject(
+            existing.copy(
+                name = cleaned,
+                description = description.trim(),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteProject(projectId: String) {
+        dao.deleteProjectKeepingItems(projectId)
+    }
+
+    suspend fun assignMeetingToProject(meetingId: String, projectId: String?) {
+        val project = projectId?.let { dao.getProject(it) }
+        dao.updateMeetingProjectId(meetingId, project?.id, System.currentTimeMillis())
+        if (project != null) {
+            dao.updateMeetingProjectTag(meetingId, project.name, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun assignDocumentToProject(docId: String, projectId: String?) {
+        val existing = dao.getDocumentBreakdown(docId) ?: return
+        dao.updateDocumentBreakdown(
+            existing.copy(
+                projectId = projectId,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun breakdownDocumentFromUri(uri: Uri, projectId: String? = null): String {
+        val loaded = documentReader.readFromUri(uri)
+        return createAndAnalyzeDocumentBreakdown(
+            projectId = projectId,
+            titleHint = loaded.suggestedTitle,
+            sourceFileName = loaded.fileName,
+            sourceMimeType = loaded.mimeType,
+            textContent = loaded.textContent,
+            pdfBytes = loaded.pdfBytes
+        )
+    }
+
+    suspend fun breakdownPastedDocument(
+        titleHint: String,
+        rawText: String,
+        projectId: String? = null
+    ): String {
+        val cleanedText = rawText.trim()
+        require(cleanedText.isNotEmpty()) { "Document text is empty" }
+        return createAndAnalyzeDocumentBreakdown(
+            projectId = projectId,
+            titleHint = titleHint.trim().ifEmpty { "Dokumen SOP" },
+            sourceFileName = "Pasted text",
+            sourceMimeType = "text/plain",
+            textContent = cleanedText,
+            pdfBytes = null
+        )
+    }
+
+    private suspend fun createAndAnalyzeDocumentBreakdown(
+        projectId: String?,
+        titleHint: String,
+        sourceFileName: String,
+        sourceMimeType: String,
+        textContent: String,
+        pdfBytes: ByteArray?
+    ): String {
+        val now = System.currentTimeMillis()
+        val settings = settingsStore.getCurrentSettings()
+        val docId = UUID.randomUUID().toString()
+        val initial = DocumentBreakdownEntity(
+            id = docId,
+            projectId = projectId,
+            title = titleHint,
+            sourceFileName = sourceFileName,
+            sourceMimeType = sourceMimeType,
+            sourceTextExcerpt = textContent.take(3000),
+            status = DocumentBreakdownStatus.ANALYZING,
+            modelUsed = settings.modelId,
+            createdAtMillis = now,
+            updatedAtMillis = now
+        )
+        dao.insertDocumentBreakdown(initial)
+
+        repoScope.launch {
+            runDocumentAnalysis(docId, titleHint, textContent, pdfBytes)
+        }
+        return docId
+    }
+
+    suspend fun retryDocumentBreakdown(docId: String) {
+        val doc = dao.getDocumentBreakdown(docId) ?: return
+        if (doc.sourceTextExcerpt.isBlank()) {
+            dao.updateDocumentBreakdown(
+                doc.copy(
+                    status = DocumentBreakdownStatus.FAILED,
+                    errorMessage = "Please re-import the PDF file to retry analysis.",
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+            return
+        }
+        dao.updateDocumentBreakdown(
+            doc.copy(
+                status = DocumentBreakdownStatus.ANALYZING,
+                errorMessage = null,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        repoScope.launch {
+            runDocumentAnalysis(docId, doc.title, doc.sourceTextExcerpt, null)
+        }
+    }
+
+    private suspend fun runDocumentAnalysis(
+        docId: String,
+        titleHint: String,
+        textContent: String,
+        pdfBytes: ByteArray?
+    ) {
+        val existing = dao.getDocumentBreakdown(docId) ?: return
+        val apiKey = apiKeyVault.getApiKey()
+        if (apiKey.isBlank()) {
+            dao.updateDocumentBreakdown(
+                existing.copy(
+                    status = DocumentBreakdownStatus.FAILED,
+                    errorMessage = "Google AI Studio API key is not set.",
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+            return
+        }
+        val settings = settingsStore.getCurrentSettings()
+        val prompt = GeminiPrompts.buildDocumentBreakdownPrompt(
+            titleHint = titleHint,
+            documentText = textContent,
+            summaryLanguage = settings.summaryLanguage,
+            appLanguage = settings.appLanguage,
+            glossaryTerms = settings.glossaryTerms
+        )
+
+        runCatching {
+            val call = geminiApiClient.analyzeDocumentBreakdown(
+                apiKey = apiKey,
+                modelId = settings.modelId,
+                prompt = prompt,
+                fallbackTitle = titleHint,
+                pdfBytes = pdfBytes
+            )
+            recordTokenUsage(null, settings.modelId, TokenOperation.DOCUMENT, call.usage)
+            val result = call.value
+            dao.updateDocumentBreakdown(
+                existing.copy(
+                    title = result.suggestedTitle.ifBlank { titleHint },
+                    documentSummary = result.documentSummary.trim(),
+                    processSteps = result.processSteps.map { it.trim() }.filter { it.isNotEmpty() },
+                    brainstormPrompts = result.brainstormPrompts.map { it.trim() }.filter { it.isNotEmpty() },
+                    mindMapRoot = result.mindMapRoot,
+                    status = DocumentBreakdownStatus.COMPLETED,
+                    errorMessage = null,
+                    modelUsed = settings.modelId,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }.onFailure { err ->
+            dao.updateDocumentBreakdown(
+                existing.copy(
+                    status = DocumentBreakdownStatus.FAILED,
+                    errorMessage = err.localizedMessage ?: "Failed to analyze document",
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun addMindMapChildNode(
+        docId: String,
+        parentNodeId: String,
+        label: String,
+        note: String,
+        category: String = "idea"
+    ) {
+        val cleaned = label.trim()
+        if (cleaned.isEmpty()) return
+        val doc = dao.getDocumentBreakdown(docId) ?: return
+        val newChild = MindMapNode(
+            id = "u_${UUID.randomUUID().toString().take(8)}",
+            label = cleaned,
+            note = note.trim(),
+            category = category
+        )
+        val updatedRoot = appendChildToNode(doc.mindMapRoot, parentNodeId, newChild)
+        dao.updateDocumentBreakdown(
+            doc.copy(
+                mindMapRoot = updatedRoot,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteDocumentBreakdown(docId: String) {
+        dao.deleteDocumentBreakdown(docId)
+    }
+
+    fun formatMindMapAsMarkdown(doc: DocumentBreakdownEntity): String =
+        EditorialExporter.formatMindMapAsMarkdown(doc)
+
+    suspend fun exportMindMapPdf(uri: Uri, docId: String) {
+        val doc = dao.getDocumentBreakdown(docId) ?: error("Document not found")
+        EditorialExporter.writeMindMapPdfToUri(context, uri, doc)
+    }
+
+    suspend fun createShareableMindMapPdfUri(docId: String): Uri {
+        val doc = dao.getDocumentBreakdown(docId) ?: error("Document not found")
+        return EditorialExporter.createShareableMindMapPdfUri(context, doc)
+    }
+
+    suspend fun exportMarkdownById(uri: Uri, meetingId: String) {
+        val details = dao.getMeetingDetails(meetingId) ?: error("Meeting not found")
+        EditorialExporter.writeMarkdownToUri(context, uri, details)
+    }
+
+    suspend fun exportEditorialPdfById(uri: Uri, meetingId: String) {
+        val details = dao.getMeetingDetails(meetingId) ?: error("Meeting not found")
+        EditorialExporter.writeEditorialPdfToUri(context, uri, details)
+    }
+
+    suspend fun createShareableMomPdfUri(meetingId: String): Uri {
+        val details = dao.getMeetingDetails(meetingId) ?: error("Meeting not found")
+        return EditorialExporter.createShareableMomPdfUri(context, details)
+    }
+
+    private fun appendChildToNode(
+        current: MindMapNode,
+        targetParentId: String,
+        newChild: MindMapNode
+    ): MindMapNode {
+        if (current.id == targetParentId) {
+            return current.copy(children = current.children + newChild)
+        }
+        return current.copy(
+            children = current.children.map { child ->
+                appendChildToNode(child, targetParentId, newChild)
+            }
+        )
+    }
 
     fun observeProjectTags(): Flow<List<String>> = dao.observeProjectTags()
 
@@ -96,10 +390,13 @@ class MeetingRepository(
     suspend fun createMeetingSession(
         initialTitle: String,
         projectTag: String = "",
-        template: MeetingTemplate? = null
+        template: MeetingTemplate? = null,
+        projectId: String? = null
     ): MeetingEntity {
         val now = System.currentTimeMillis()
         val settings = settingsStore.getCurrentSettings()
+        val linkedProject = projectId?.let { dao.getProject(it) }
+        val resolvedTag = projectTag.trim().ifBlank { linkedProject?.name.orEmpty() }
         val meeting = MeetingEntity(
             id = UUID.randomUUID().toString(),
             title = initialTitle.trim().ifEmpty { "Rapat" },
@@ -107,8 +404,9 @@ class MeetingRepository(
             updatedAtMillis = now,
             status = MeetingStatus.RECORDING,
             modelUsed = settings.modelId,
-            projectTag = projectTag.trim(),
-            template = template ?: settings.defaultTemplate
+            projectTag = resolvedTag,
+            template = template ?: settings.defaultTemplate,
+            projectId = linkedProject?.id
         )
         dao.insertMeeting(meeting)
         return meeting
@@ -117,10 +415,13 @@ class MeetingRepository(
     suspend fun importExternalAudio(
         uri: Uri,
         projectTag: String = "",
-        template: MeetingTemplate? = null
+        template: MeetingTemplate? = null,
+        projectId: String? = null
     ): String {
         val now = System.currentTimeMillis()
         val settings = settingsStore.getCurrentSettings()
+        val linkedProject = projectId?.let { dao.getProject(it) }
+        val resolvedTag = projectTag.trim().ifBlank { linkedProject?.name.orEmpty() }
         val meetingId = UUID.randomUUID().toString()
         val imported = audioImportChunker.importAndSplit(
             uri = uri,
@@ -135,8 +436,9 @@ class MeetingRepository(
             durationMillis = imported.totalDurationMillis,
             status = MeetingStatus.FINALIZING,
             modelUsed = settings.modelId,
-            projectTag = projectTag.trim(),
-            template = template ?: settings.defaultTemplate
+            projectTag = resolvedTag,
+            template = template ?: settings.defaultTemplate,
+            projectId = linkedProject?.id
         )
         dao.insertMeeting(meeting)
 

@@ -28,6 +28,7 @@ sealed interface DetailUiState {
 sealed interface DetailNavEvent {
     data object Deleted : DetailNavEvent
     data class ShowMessage(val message: String) : DetailNavEvent
+    data class SharePdfUri(val uri: Uri, val title: String) : DetailNavEvent
 }
 
 class DetailViewModel(
@@ -178,9 +179,10 @@ class DetailViewModel(
         container.chunkAudioPlayer.stop()
     }
 
-    fun exportMarkdown(uri: Uri, details: MeetingWithDetails, successMsg: String) {
+    // Fetch directly from Room by ID so SAF return never races with WhileSubscribed state teardown.
+    fun exportMarkdown(uri: Uri, successMsg: String) {
         viewModelScope.launch {
-            runCatching { container.repository.exportMarkdown(uri, details) }
+            runCatching { container.repository.exportMarkdownById(uri, meetingId) }
                 .onSuccess { navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg)) }
                 .onFailure { err ->
                     navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "Export failed"))
@@ -188,13 +190,27 @@ class DetailViewModel(
         }
     }
 
-    fun exportPdf(uri: Uri, details: MeetingWithDetails, successMsg: String) {
+    fun exportPdf(uri: Uri, successMsg: String) {
         viewModelScope.launch {
-            runCatching { container.repository.exportEditorialPdf(uri, details) }
+            runCatching { container.repository.exportEditorialPdfById(uri, meetingId) }
                 .onSuccess { navEventsChannel.send(DetailNavEvent.ShowMessage(successMsg)) }
                 .onFailure { err ->
                     navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "PDF export failed"))
                 }
+        }
+    }
+
+    fun sharePdfDirectly() {
+        viewModelScope.launch {
+            runCatching {
+                val details = container.repository.getMeetingDetails(meetingId) ?: error("Meeting not found")
+                val pdfUri = container.repository.createShareableMomPdfUri(meetingId)
+                pdfUri to details.meeting.title
+            }.onSuccess { (pdfUri, title) ->
+                navEventsChannel.send(DetailNavEvent.SharePdfUri(pdfUri, title))
+            }.onFailure { err ->
+                navEventsChannel.send(DetailNavEvent.ShowMessage(err.localizedMessage ?: "PDF share failed"))
+            }
         }
     }
 

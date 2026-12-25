@@ -31,13 +31,17 @@ class RecordingController(private val appContext: Context) {
     fun startRecording(
         title: String,
         projectTag: String = "",
-        template: MeetingTemplate = MeetingTemplate.GENERAL
+        template: MeetingTemplate = MeetingTemplate.GENERAL,
+        projectId: String? = null
     ) {
         val intent = Intent(appContext, MeetingRecordingService::class.java).apply {
             action = MeetingRecordingService.ACTION_START
             putExtra(MeetingRecordingService.EXTRA_MEETING_TITLE, title)
             putExtra(MeetingRecordingService.EXTRA_PROJECT_TAG, projectTag)
             putExtra(MeetingRecordingService.EXTRA_TEMPLATE, template.name)
+            if (projectId != null) {
+                putExtra(MeetingRecordingService.EXTRA_PROJECT_ID, projectId)
+            }
         }
         ContextCompat.startForegroundService(appContext, intent)
     }

@@ -7,6 +7,7 @@ import com.atol.meetary.AppContainer
 import com.atol.meetary.data.local.AudioChunkEntity
 import com.atol.meetary.data.local.MeetingBookmarkEntity
 import com.atol.meetary.data.local.MeetingTemplate
+import com.atol.meetary.data.local.ProjectListItem
 import com.atol.meetary.recording.RecordingSessionState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -23,6 +24,8 @@ import kotlinx.coroutines.launch
 data class RecordUiState(
     val draftTitle: String = "",
     val draftProjectTag: String = "",
+    val selectedProjectId: String? = null,
+    val projects: List<ProjectListItem> = emptyList(),
     val selectedTemplate: MeetingTemplate = MeetingTemplate.GENERAL,
     val session: RecordingSessionState = RecordingSessionState(),
     val chunks: List<AudioChunkEntity> = emptyList(),
@@ -36,10 +39,14 @@ sealed interface RecordNavEvent {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class RecordViewModel(private val container: AppContainer) : ViewModel() {
+class RecordViewModel(
+    private val container: AppContainer,
+    initialProjectId: String? = null
+) : ViewModel() {
 
     private val draftTitle = MutableStateFlow("")
     private val draftProjectTag = MutableStateFlow("")
+    private val selectedProjectId = MutableStateFlow(initialProjectId)
     private val selectedTemplate = MutableStateFlow<MeetingTemplate?>(null)
     private val navEventsChannel = Channel<RecordNavEvent>(Channel.BUFFERED)
     val navEvents = navEventsChannel.receiveAsFlow()
@@ -54,8 +61,14 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         if (id != null) container.repository.observeBookmarks(id) else flowOf(emptyList())
     }
 
-    private val draftFlow = combine(draftTitle, draftProjectTag, selectedTemplate) { t, tag, tmpl ->
-        Triple(t, tag, tmpl)
+    private val draftFlow = combine(
+        draftTitle,
+        draftProjectTag,
+        selectedProjectId,
+        selectedTemplate,
+        container.repository.observeProjects()
+    ) { t, tag, projId, tmpl, projects ->
+        RecordDraftSnapshot(t, tag, projId, tmpl, projects)
     }
 
     val uiState: StateFlow<RecordUiState> = combine(
@@ -64,11 +77,13 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         activeChunksFlow,
         activeBookmarksFlow,
         combine(container.settingsStore.settingsFlow, container.apiKeyVault.hasApiKey) { s, k -> s to k }
-    ) { (title, tag, tmpl), session, chunks, bookmarks, (settings, hasKey) ->
+    ) { draft, session, chunks, bookmarks, (settings, hasKey) ->
         RecordUiState(
-            draftTitle = title,
-            draftProjectTag = tag,
-            selectedTemplate = tmpl ?: settings.defaultTemplate,
+            draftTitle = draft.title,
+            draftProjectTag = draft.tag,
+            selectedProjectId = draft.projectId,
+            projects = draft.projects,
+            selectedTemplate = draft.template ?: settings.defaultTemplate,
             session = session,
             chunks = chunks,
             bookmarks = bookmarks,
@@ -78,7 +93,7 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = RecordUiState()
+        initialValue = RecordUiState(selectedProjectId = initialProjectId)
     )
 
     init {
@@ -101,6 +116,10 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         draftProjectTag.value = value
     }
 
+    fun onProjectSelected(projectId: String?) {
+        selectedProjectId.value = projectId
+    }
+
     fun onTemplateSelected(template: MeetingTemplate) {
         selectedTemplate.value = template
     }
@@ -111,7 +130,8 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         container.recordingController.startRecording(
             title = state.draftTitle,
             projectTag = state.draftProjectTag,
-            template = state.selectedTemplate
+            template = state.selectedTemplate,
+            projectId = state.selectedProjectId
         )
     }
 
@@ -138,8 +158,20 @@ class RecordViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+    private data class RecordDraftSnapshot(
+        val title: String,
+        val tag: String,
+        val projectId: String?,
+        val template: MeetingTemplate?,
+        val projects: List<ProjectListItem>
+    )
+
+    class Factory(
+        private val container: AppContainer,
+        private val initialProjectId: String? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordViewModel(container) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            RecordViewModel(container, initialProjectId) as T
     }
 }

@@ -13,6 +13,84 @@ interface MeetingDao {
 
     @Query(
         """
+        SELECT p.*,
+            (SELECT COUNT(*) FROM meetings m WHERE m.projectId = p.id) AS meetingCount,
+            (SELECT COUNT(*) FROM document_breakdowns d WHERE d.projectId = p.id) AS documentCount
+        FROM projects p
+        ORDER BY p.updatedAtMillis DESC
+        """
+    )
+    fun observeProjects(): Flow<List<ProjectListItem>>
+
+    @Query("SELECT * FROM projects WHERE id = :projectId")
+    fun observeProject(projectId: String): Flow<ProjectEntity?>
+
+    @Query("SELECT * FROM projects WHERE id = :projectId")
+    suspend fun getProject(projectId: String): ProjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProject(project: ProjectEntity)
+
+    @Update
+    suspend fun updateProject(project: ProjectEntity)
+
+    @Query("UPDATE meetings SET projectId = NULL WHERE projectId = :projectId")
+    suspend fun clearProjectFromMeetings(projectId: String)
+
+    @Query("UPDATE document_breakdowns SET projectId = NULL WHERE projectId = :projectId")
+    suspend fun clearProjectFromDocuments(projectId: String)
+
+    @Query("DELETE FROM projects WHERE id = :projectId")
+    suspend fun deleteProjectById(projectId: String)
+
+    @Transaction
+    suspend fun deleteProjectKeepingItems(projectId: String) {
+        clearProjectFromMeetings(projectId)
+        clearProjectFromDocuments(projectId)
+        deleteProjectById(projectId)
+    }
+
+    @Query(
+        """
+        SELECT m.*,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id) AS totalChunks,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id AND c.status IN ('DONE', 'SKIPPED_SILENT')) AS completedChunks,
+            (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id AND c.status = 'FAILED') AS failedChunks,
+            (SELECT COUNT(*) FROM action_items a WHERE a.meetingId = m.id) AS totalActionItems,
+            (SELECT COUNT(*) FROM action_items a WHERE a.meetingId = m.id AND a.isCompleted = 1) AS completedActionItems
+        FROM meetings m
+        WHERE m.projectId = :projectId
+        ORDER BY m.createdAtMillis DESC
+        """
+    )
+    fun observeMeetingsForProject(projectId: String): Flow<List<MeetingListItem>>
+
+    @Query("SELECT * FROM document_breakdowns ORDER BY createdAtMillis DESC")
+    fun observeAllDocumentBreakdowns(): Flow<List<DocumentBreakdownEntity>>
+
+    @Query("SELECT * FROM document_breakdowns WHERE projectId = :projectId ORDER BY createdAtMillis DESC")
+    fun observeDocumentBreakdownsForProject(projectId: String): Flow<List<DocumentBreakdownEntity>>
+
+    @Query("SELECT * FROM document_breakdowns WHERE id = :docId")
+    fun observeDocumentBreakdown(docId: String): Flow<DocumentBreakdownEntity?>
+
+    @Query("SELECT * FROM document_breakdowns WHERE id = :docId")
+    suspend fun getDocumentBreakdown(docId: String): DocumentBreakdownEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDocumentBreakdown(doc: DocumentBreakdownEntity)
+
+    @Update
+    suspend fun updateDocumentBreakdown(doc: DocumentBreakdownEntity)
+
+    @Query("DELETE FROM document_breakdowns WHERE id = :docId")
+    suspend fun deleteDocumentBreakdown(docId: String)
+
+    @Query("UPDATE meetings SET projectId = :projectId, updatedAtMillis = :updatedAt WHERE id = :meetingId")
+    suspend fun updateMeetingProjectId(meetingId: String, projectId: String?, updatedAt: Long)
+
+    @Query(
+        """
         SELECT m.*,
             (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id) AS totalChunks,
             (SELECT COUNT(*) FROM audio_chunks c WHERE c.meetingId = m.id AND c.status IN ('DONE', 'SKIPPED_SILENT')) AS completedChunks,
@@ -204,6 +282,12 @@ interface MeetingDao {
     suspend fun deleteMeeting(meetingId: String)
 
     // Snapshot queries for encrypted local backup & restore
+    @Query("SELECT * FROM projects")
+    suspend fun getAllProjects(): List<ProjectEntity>
+
+    @Query("SELECT * FROM document_breakdowns")
+    suspend fun getAllDocumentBreakdowns(): List<DocumentBreakdownEntity>
+
     @Query("SELECT * FROM meetings")
     suspend fun getAllMeetings(): List<MeetingEntity>
 
@@ -223,6 +307,12 @@ interface MeetingDao {
     suspend fun getAllTokenUsage(): List<TokenUsageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProjects(items: List<ProjectEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDocumentBreakdowns(items: List<DocumentBreakdownEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMeetings(items: List<MeetingEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -239,14 +329,18 @@ interface MeetingDao {
 
     @Transaction
     suspend fun restoreBackupData(
+        projects: List<ProjectEntity> = emptyList(),
         meetings: List<MeetingEntity>,
+        documents: List<DocumentBreakdownEntity> = emptyList(),
         chunks: List<AudioChunkEntity>,
         actionItems: List<ActionItemEntity>,
         bookmarks: List<MeetingBookmarkEntity>,
         qaList: List<MeetingQaEntity>,
         tokenUsages: List<TokenUsageEntity>
     ) {
+        insertProjects(projects)
         insertMeetings(meetings)
+        insertDocumentBreakdowns(documents)
         insertChunks(chunks)
         insertActionItems(actionItems)
         insertBookmarks(bookmarks)

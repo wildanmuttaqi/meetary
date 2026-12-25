@@ -1,15 +1,16 @@
 package com.atol.meetary.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,41 +21,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.atol.meetary.R
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
+import com.atol.meetary.ui.theme.PaperLight
 
+// Uses the exact same vector mark and warm paper tile as the Android adaptive launcher icon.
 @Composable
 fun MeetaryMonogram(
     modifier: Modifier = Modifier,
     boxSize: Dp = 36.dp
 ) {
     val colors = MeetaryThemeTokens.colors
+    val tileShape = RoundedCornerShape((boxSize.value * 0.24f).dp)
     Box(
         modifier = modifier
             .size(boxSize)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.sheet)
-            .border(1.dp, colors.rule, RoundedCornerShape(8.dp)),
+            .clip(tileShape)
+            .background(PaperLight)
+            .border(1.dp, if (colors.isDark) Color(0xFF4A433B) else colors.rule, tileShape)
+            .padding((boxSize.value * 0.08f).dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "M",
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            fontSize = (boxSize.value * 0.56f).sp,
-            color = colors.ink
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = (-5).dp, y = 5.dp)
-                .size((boxSize.value * 0.2f).dp)
-                .clip(CircleShape)
-                .background(colors.terracotta)
+        Image(
+            painter = painterResource(id = R.drawable.ic_meetary_mark),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
