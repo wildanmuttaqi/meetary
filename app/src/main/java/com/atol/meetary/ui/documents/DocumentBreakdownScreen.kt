@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,7 +73,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.local.MindMapNode
@@ -108,6 +112,7 @@ fun DocumentBreakdownScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var useVisualCanvas by remember { mutableStateOf(true) }
+    var workflowViewMode by remember { mutableIntStateOf(0) } // 0 = Diagram, 1 = Mermaid Code, 2 = Steps List
     var showOverflow by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAssignProjectDialog by remember { mutableStateOf(false) }
@@ -541,7 +546,10 @@ fun DocumentBreakdownScreen(
 
                                             if (useVisualCanvas) {
                                                 item(key = "mindmap_canvas") {
-                                                    InteractiveMindMapCanvas(root = doc.mindMapRoot)
+                                                    InteractiveMindMapCanvas(
+                                                        root = doc.mindMapRoot,
+                                                        onAddChildToNode = { parentId -> addNodeParentId = parentId }
+                                                    )
                                                 }
                                                 item(key = "mindmap_canvas_hint") {
                                                     Text(
@@ -565,12 +573,19 @@ fun DocumentBreakdownScreen(
                                     }
 
                                     1 -> {
+                                        val effectiveMermaid = remember(doc.workflowMermaid, doc.processSteps, doc.title) {
+                                            doc.workflowMermaid.trim().ifBlank {
+                                                MermaidFlowchartParser.fallbackFromSteps(doc.title, doc.processSteps)
+                                            }
+                                        }
+                                        val hasNativeMermaid = doc.workflowMermaid.isNotBlank()
+
                                         LazyColumn(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .navigationBarsPadding(),
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             if (doc.documentSummary.isNotBlank()) {
                                                 item(key = "doc_summary") {
@@ -592,46 +607,183 @@ fun DocumentBreakdownScreen(
                                                 }
                                             }
 
-                                            item(key = "workflow_hdr") {
-                                                Text(
-                                                    text = strings.workflowStepsTitle,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = colors.ink,
-                                                    modifier = Modifier
-                                                        .padding(top = 4.dp, start = 4.dp)
-                                                        .semantics { heading() }
-                                                )
-                                            }
-
-                                            itemsIndexed(doc.processSteps, key = { i, _ -> "step_$i" }) { idx, step ->
-                                                ModernSurfaceCard(
-                                                    cornerRadius = 14.dp,
-                                                    contentPadding = PaddingValues(14.dp)
+                                            item(key = "workflow_mode_bar") {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Row(verticalAlignment = Alignment.Top) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(28.dp)
-                                                                .clip(CircleShape)
-                                                                .background(colors.accentSoft),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            Text(
-                                                                text = "%02d".format(idx + 1),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colors.terracotta
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        listOf(
+                                                            0 to strings.workflowDiagramMode,
+                                                            1 to strings.workflowMermaidCodeMode,
+                                                            2 to strings.workflowListMode
+                                                        ).forEach { (mode, label) ->
+                                                            FilterChip(
+                                                                selected = workflowViewMode == mode,
+                                                                onClick = { workflowViewMode = mode },
+                                                                label = { Text(label) },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                colors = FilterChipDefaults.filterChipColors(
+                                                                    containerColor = colors.sheet,
+                                                                    labelColor = colors.ink,
+                                                                    selectedContainerColor = colors.slateInk,
+                                                                    selectedLabelColor = colors.onSlateInk
+                                                                )
                                                             )
                                                         }
-                                                        Spacer(modifier = Modifier.width(12.dp))
-                                                        MarkdownContent(
-                                                            markdown = step,
-                                                            bodyStyle = MaterialTheme.typography.bodyMedium,
-                                                            bodyColor = colors.ink,
-                                                            blockSpacing = 4.dp,
+                                                    }
+                                                    if (effectiveMermaid.isNotBlank()) {
+                                                        Surface(
+                                                            onClick = {
+                                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                                clipboard.setPrimaryClip(ClipData.newPlainText("${doc.title} Mermaid", effectiveMermaid))
+                                                                scope.launch { snackbarHostState.showSnackbar(strings.copiedMermaidSnackbar) }
+                                                            },
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = colors.accentSoft
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = LucideIcons.Copy,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(14.dp),
+                                                                    tint = colors.terracotta
+                                                                )
+                                                                Spacer(modifier = Modifier.width(5.dp))
+                                                                Text(
+                                                                    text = strings.copyMermaidCta,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.terracotta
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (!hasNativeMermaid && doc.sourceTextExcerpt.isNotBlank()) {
+                                                item(key = "upgrade_mermaid_hint") {
+                                                    Surface(
+                                                        onClick = viewModel::retryAnalysis,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = colors.slateSoft,
+                                                        border = BorderStroke(1.dp, colors.slateInk.copy(alpha = 0.25f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                text = strings.regenerateWorkflowCta,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = colors.slateInk
+                                                            )
+                                                            Icon(
+                                                                imageVector = LucideIcons.Sparkles,
+                                                                contentDescription = null,
+                                                                tint = colors.slateInk,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            when (workflowViewMode) {
+                                                0 -> {
+                                                    if (effectiveMermaid.isNotBlank()) {
+                                                        item(key = "mermaid_visual_canvas") {
+                                                            InteractiveMermaidCanvas(mermaidCode = effectiveMermaid)
+                                                        }
+                                                        item(key = "mermaid_visual_hint") {
+                                                            Text(
+                                                                text = strings.workflowDiagramHint,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = colors.inkMuted,
+                                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                1 -> {
+                                                    if (effectiveMermaid.isNotBlank()) {
+                                                        item(key = "mermaid_code_card") {
+                                                            ModernSurfaceCard(
+                                                                cornerRadius = 16.dp,
+                                                                contentPadding = PaddingValues(16.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "MERMAID FLOWCHART",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colors.terracotta
+                                                                )
+                                                                Spacer(modifier = Modifier.height(10.dp))
+                                                                Text(
+                                                                    text = effectiveMermaid,
+                                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                                        fontFamily = FontFamily.Monospace,
+                                                                        lineHeight = 19.sp
+                                                                    ),
+                                                                    color = colors.ink,
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .horizontalScroll(rememberScrollState())
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    item(key = "workflow_hdr") {
+                                                        Text(
+                                                            text = strings.workflowStepsTitle,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            color = colors.ink,
                                                             modifier = Modifier
-                                                                .weight(1f)
-                                                                .padding(top = 3.dp)
+                                                                .padding(top = 4.dp, start = 4.dp)
+                                                                .semantics { heading() }
                                                         )
+                                                    }
+
+                                                    itemsIndexed(doc.processSteps, key = { i, _ -> "step_$i" }) { idx, step ->
+                                                        ModernSurfaceCard(
+                                                            cornerRadius = 14.dp,
+                                                            contentPadding = PaddingValues(14.dp)
+                                                        ) {
+                                                            Row(verticalAlignment = Alignment.Top) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(28.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(colors.accentSoft),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    Text(
+                                                                        text = "%02d".format(idx + 1),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = colors.terracotta
+                                                                    )
+                                                                }
+                                                                Spacer(modifier = Modifier.width(12.dp))
+                                                                MarkdownContent(
+                                                                    markdown = step,
+                                                                    bodyStyle = MaterialTheme.typography.bodyMedium,
+                                                                    bodyColor = colors.ink,
+                                                                    blockSpacing = 4.dp,
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .padding(top = 3.dp)
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

@@ -307,6 +307,7 @@ class MeetingRepository(
                     title = resolvedTitle,
                     documentSummary = result.documentSummary.trim(),
                     processSteps = result.processSteps.map { it.trim() }.filter { it.isNotEmpty() },
+                    workflowMermaid = result.workflowMermaid.trim(),
                     brainstormPrompts = result.brainstormPrompts.map { it.trim() }.filter { it.isNotEmpty() },
                     mindMapRoot = result.mindMapRoot,
                     status = DocumentBreakdownStatus.COMPLETED,

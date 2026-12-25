@@ -259,6 +259,14 @@ interface AppStrings {
     val mindMapZoomIn: String
     val mindMapZoomOut: String
     val mindMapResetView: String
+    val mindMapFullscreenCta: String
+    val workflowDiagramMode: String
+    val workflowMermaidCodeMode: String
+    val workflowListMode: String
+    val copyMermaidCta: String
+    val copiedMermaidSnackbar: String
+    val regenerateWorkflowCta: String
+    val workflowDiagramHint: String
     val addNodeShortCta: String
     val addBrainstormNodeTitle: String
     val mindMapNodeLabel: String
@@ -601,6 +609,14 @@ object IndonesianStrings : AppStrings {
     override val mindMapZoomIn = "Perbesar mind map"
     override val mindMapZoomOut = "Perkecil mind map"
     override val mindMapResetView = "Atur ulang tampilan mind map"
+    override val mindMapFullscreenCta = "Layar penuh"
+    override val workflowDiagramMode = "Diagram Alur"
+    override val workflowMermaidCodeMode = "Kode Mermaid"
+    override val workflowListMode = "Daftar"
+    override val copyMermaidCta = "Salin Mermaid"
+    override val copiedMermaidSnackbar = "Kode Mermaid disalin ke clipboard."
+    override val regenerateWorkflowCta = "Buat Ulang Diagram Per Role"
+    override val workflowDiagramHint = "Setiap role dipisahkan per jalur agar alur mudah dibaca. Cubit untuk zoom atau tekan ikon layar penuh."
     override val addNodeShortCta = "Tambah Ide"
     override val addBrainstormNodeTitle = "Tambah cabang brainstorming"
     override val mindMapNodeLabel = "Judul cabang / ide"
@@ -939,6 +955,14 @@ object EnglishStrings : AppStrings {
     override val mindMapZoomIn = "Zoom in mind map"
     override val mindMapZoomOut = "Zoom out mind map"
     override val mindMapResetView = "Reset mind map view"
+    override val mindMapFullscreenCta = "Fullscreen"
+    override val workflowDiagramMode = "Flow Diagram"
+    override val workflowMermaidCodeMode = "Mermaid Code"
+    override val workflowListMode = "Steps"
+    override val copyMermaidCta = "Copy Mermaid"
+    override val copiedMermaidSnackbar = "Mermaid code copied to clipboard."
+    override val regenerateWorkflowCta = "Regenerate Per-Role Diagram"
+    override val workflowDiagramHint = "Each role is grouped in its own lane for clarity. Pinch to zoom or tap fullscreen."
     override val addNodeShortCta = "Add Idea"
     override val addBrainstormNodeTitle = "Add brainstorming node"
     override val mindMapNodeLabel = "Branch or idea title"

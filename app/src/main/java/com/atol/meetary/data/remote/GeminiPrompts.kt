@@ -57,6 +57,7 @@ data class DocumentBreakdownPayload(
     val suggestedTitle: String = "",
     val documentSummary: String = "",
     val processSteps: List<String> = emptyList(),
+    val workflowMermaid: String = "",
     val brainstormPrompts: List<String> = emptyList(),
     val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = "")
 )
@@ -533,7 +534,8 @@ object GeminiPrompts {
             {
               "suggestedTitle": "Clear document title (3 to 8 words)",
               "documentSummary": "Concise 1 to 2 paragraph explanation of the document's goal, scope, and main actors.",
-              "processSteps": ["Ordered end-to-end steps of the SOP or business flow (concise, concrete)."],
+              "processSteps": ["Ordered high-level steps of the SOP or business flow (concise, concrete)."],
+              "workflowMermaid": "Valid Mermaid flowchart TD syntax mapping ALL process flows. If the document involves multiple roles/actors (e.g. Pengendara, Petugas, Admin), group each role in its own subgraph block so flows per role are clearly separated, and connect handoffs across roles with arrows. Use short alphanumeric IDs (U1, U2, P1, A1), quoted labels like U1[\"Buka aplikasi & cari slot\"], decision diamonds like U4{\"Saldo cukup?\"}, and labeled edges like -->|Ya|. Use \\n for newlines and NO markdown fences.",
               "brainstormPrompts": ["5 to 8 sharp brainstorming questions, edge cases, bottleneck checks, or improvement ideas grounded in this document."],
               "mindMapRoot": {
                 "id": "root",
@@ -563,7 +565,8 @@ object GeminiPrompts {
             Rules:
             - $langInstruction
             - Build 4 to 6 meaningful top-level mind map branches, each with 2 to 5 concrete sub-nodes (and optional 3rd-level children where helpful).
-            - Keep node labels short and scannable so they read cleanly on a mobile mind map canvas.
+            - Keep node labels clear and concise (2 to 6 words) so they read cleanly on a mobile or tablet mind map canvas.
+            - For workflowMermaid: ALWAYS start with "flowchart TD". When multiple actors/roles exist, create one "subgraph RoleId [\"Nama Role\"]" ... "end" block per role so each role's flow is clearly separated, include key branching conditions with {"..."} diamonds, and connect cross-role handoffs cleanly.
             - Ground every step, role, and branch in the actual document; mark brainstorming ideas clearly as ideas/questions.
             - Do not use em dashes in your writing.
             - Return raw JSON only without markdown fences.
@@ -590,8 +593,15 @@ object GeminiPrompts {
             },
             prefix = "n"
         )
+        val cleanedMermaid = parsed.workflowMermaid
+            .trim()
+            .removePrefix("```mermaid")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
         return parsed.copy(
             suggestedTitle = parsed.suggestedTitle.ifBlank { fallbackTitle },
+            workflowMermaid = cleanedMermaid,
             mindMapRoot = normalizedRoot
         )
     }

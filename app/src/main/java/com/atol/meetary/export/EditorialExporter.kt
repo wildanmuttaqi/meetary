@@ -17,6 +17,7 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.data.repository.SummaryMarkdownFormatter
 import com.atol.meetary.media.PhotoWatermarkManager
 import com.atol.meetary.ui.components.MarkdownParser
+import com.atol.meetary.ui.documents.MermaidFlowchartParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -132,6 +133,13 @@ object EditorialExporter {
         if (breakdown.documentSummary.isNotBlank()) {
             appendLine("## Ringkasan Dokumen")
             appendLine(breakdown.documentSummary)
+            appendLine()
+        }
+        if (breakdown.workflowMermaid.isNotBlank()) {
+            appendLine("## Diagram Alur (Mermaid)")
+            appendLine("```mermaid")
+            appendLine(breakdown.workflowMermaid.trim())
+            appendLine("```")
             appendLine()
         }
         if (breakdown.processSteps.isNotEmpty()) {
@@ -304,7 +312,25 @@ object EditorialExporter {
             writer.drawDivider()
         }
 
-        if (breakdown.processSteps.isNotEmpty()) {
+        val parsedFlow = if (breakdown.workflowMermaid.isNotBlank()) {
+            MermaidFlowchartParser.parse(breakdown.workflowMermaid)
+        } else {
+            null
+        }
+        if (parsedFlow != null && parsedFlow.groups.isNotEmpty() && parsedFlow.nodes.isNotEmpty()) {
+            writer.drawSectionHeading("Alur & SOP per Role / Workflow")
+            parsedFlow.groups.forEach { group ->
+                if (group.title.isNotBlank()) {
+                    writer.drawSubheading(group.title)
+                }
+                group.nodeIds.forEachIndexed { idx, nodeId ->
+                    val node = parsedFlow.nodes[nodeId] ?: return@forEachIndexed
+                    writer.drawNumberedItem("%02d".format(idx + 1), node.label)
+                }
+                writer.addSpacing(6f)
+            }
+            writer.drawDivider()
+        } else if (breakdown.processSteps.isNotEmpty()) {
             writer.drawSectionHeading("Alur & Tahapan Utama / Workflow Steps")
             breakdown.processSteps.forEachIndexed { idx, step ->
                 writer.drawNumberedItem("%02d".format(idx + 1), step)

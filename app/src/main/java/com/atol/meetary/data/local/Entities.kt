@@ -139,6 +139,7 @@ data class DocumentBreakdownEntity(
     val sourceTextExcerpt: String = "",
     val documentSummary: String = "",
     val processSteps: List<String> = emptyList(),
+    val workflowMermaid: String = "",
     val brainstormPrompts: List<String> = emptyList(),
     val mindMapRoot: MindMapNode = MindMapNode(id = "root", label = ""),
     val status: DocumentBreakdownStatus = DocumentBreakdownStatus.ANALYZING,
