@@ -77,6 +77,7 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.AcousticMeter
 import com.atol.meetary.ui.components.ChunkRow
 import com.atol.meetary.ui.components.EditorialAlertBanner
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
@@ -192,7 +193,7 @@ fun RecordScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )

@@ -80,6 +80,7 @@ import com.atol.meetary.data.local.ThemePreference
 import com.atol.meetary.data.local.UserSettings
 import com.atol.meetary.data.remote.GeminiModelCatalog
 import com.atol.meetary.security.BiometricGate
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.NotebookRule
@@ -239,7 +240,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )

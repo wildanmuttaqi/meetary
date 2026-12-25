@@ -1,28 +1,41 @@
 package com.atol.meetary.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -39,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +122,7 @@ fun ModernIconBadge(
     }
 }
 
+// Sleek bordered squircle header button housing crisp Lucide stroke icons (no chunky filled circles).
 @Composable
 fun ModernTonalIconButton(
     icon: ImageVector,
@@ -116,21 +131,23 @@ fun ModernTonalIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tint: Color = MeetaryThemeTokens.colors.ink,
-    containerColor: Color = MeetaryThemeTokens.colors.sheetTinted
+    containerColor: Color = MeetaryThemeTokens.colors.sheet,
+    borderColor: Color = MeetaryThemeTokens.colors.rule
 ) {
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.size(40.dp),
-        shape = CircleShape,
-        color = containerColor
+        modifier = modifier.size(38.dp),
+        shape = RoundedCornerShape(11.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (enabled) tint else tint.copy(alpha = 0.4f),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -159,6 +176,7 @@ fun ModernPillBadge(
     }
 }
 
+// Segmented tab bar with spring-animated gliding active pill indicator.
 @Composable
 fun ModernSegmentedTabBar(
     tabs: List<String>,
@@ -167,37 +185,72 @@ fun ModernSegmentedTabBar(
     modifier: Modifier = Modifier
 ) {
     val colors = MeetaryThemeTokens.colors
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
+    val count = tabs.size.coerceAtLeast(1)
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = colors.sheetTinted,
-        shape = RoundedCornerShape(14.dp)
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, colors.rule.copy(alpha = 0.7f))
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .height(44.dp)
+                .padding(4.dp)
         ) {
-            tabs.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                Surface(
-                    onClick = { onSelect(index) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) colors.sheet else Color.Transparent,
-                    border = if (selected) BorderStroke(1.dp, colors.rule) else null,
-                    shadowElevation = if (selected && !colors.isDark) 1.dp else 0.dp
-                ) {
+            val segmentWidth = maxWidth / count
+            val targetOffset = segmentWidth * selectedIndex.coerceIn(0, count - 1)
+            val indicatorOffset by animateDpAsState(
+                targetValue = targetOffset,
+                animationSpec = if (reducedMotion) {
+                    tween(0)
+                } else {
+                    spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                },
+                label = "segmented_tab_indicator"
+            )
+
+            Surface(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(10.dp),
+                color = colors.sheet,
+                border = BorderStroke(1.dp, colors.rule),
+                shadowElevation = if (colors.isDark) 0.dp else 1.5.dp
+            ) {}
+
+            Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                tabs.forEachIndexed { index, label ->
+                    val selected = index == selectedIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) colors.ink else colors.inkMuted,
+                        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+                        label = "segmented_tab_text_$index"
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 9.dp, horizontal = 6.dp),
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(index) }
+                            )
+                            .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) colors.ink else colors.inkMuted,
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -205,6 +258,40 @@ fun ModernSegmentedTabBar(
                 }
             }
         }
+    }
+}
+
+// Smooth directional slide + fade transition between peer tabs, respecting reduced motion.
+@Composable
+fun ModernTabAnimatedContent(
+    targetTab: Int,
+    modifier: Modifier = Modifier,
+    label: String = "tab_content_transition",
+    content: @Composable (Int) -> Unit
+) {
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
+    AnimatedContent(
+        targetState = targetTab,
+        modifier = modifier,
+        label = label,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                val forward = targetState > initialState
+                val enterSlide = slideInHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    initialOffsetX = { width -> if (forward) width / 8 else -width / 8 }
+                ) + fadeIn(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing))
+                val exitSlide = slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    targetOffsetX = { width -> if (forward) -width / 10 else width / 10 }
+                ) + fadeOut(animationSpec = tween(durationMillis = 160))
+                enterSlide togetherWith exitSlide
+            }
+        }
+    ) { tab ->
+        content(tab)
     }
 }
 
@@ -307,6 +394,7 @@ fun ChunkRow(
                         onClick = onTogglePlay,
                         tint = colors.slateInk,
                         containerColor = colors.slateSoft,
+                        borderColor = colors.slateInk.copy(alpha = 0.25f),
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -388,12 +476,12 @@ fun EditorialEmptyState(
     onAction: (() -> Unit)? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
-    icon: ImageVector = Icons.Rounded.AutoAwesome,
+    icon: ImageVector = LucideIcons.AudioLines,
     modifier: Modifier = Modifier
 ) {
     val colors = MeetaryThemeTokens.colors
     ModernSurfaceCard(
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+        modifier = modifier.padding(vertical = 8.dp),
         cornerRadius = 20.dp,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp)
     ) {
@@ -405,11 +493,11 @@ fun EditorialEmptyState(
                 icon = icon,
                 tint = colors.terracotta,
                 containerColor = colors.accentSoft,
-                size = 56.dp,
-                iconSize = 26.dp,
-                cornerRadius = 16.dp
+                size = 54.dp,
+                iconSize = 24.dp,
+                cornerRadius = 15.dp
             )
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
@@ -467,7 +555,7 @@ fun EditorialLoadingState(
 ) {
     val colors = MeetaryThemeTokens.colors
     ModernSurfaceCard(
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier.padding(vertical = 8.dp),
         cornerRadius = 16.dp,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)
     ) {
@@ -514,7 +602,7 @@ fun EditorialAlertBanner(
             verticalAlignment = Alignment.Top
         ) {
             ModernIconBadge(
-                icon = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
+                icon = if (isError) LucideIcons.AlertCircle else LucideIcons.Info,
                 tint = accent,
                 containerColor = accent.copy(alpha = 0.14f),
                 size = 36.dp,

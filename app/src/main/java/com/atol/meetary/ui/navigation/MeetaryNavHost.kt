@@ -1,5 +1,13 @@
 package com.atol.meetary.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -22,6 +30,7 @@ import com.atol.meetary.ui.settings.SettingsScreen
 import com.atol.meetary.ui.settings.SettingsViewModel
 import com.atol.meetary.ui.tasks.OpenTasksScreen
 import com.atol.meetary.ui.tasks.OpenTasksViewModel
+import com.atol.meetary.ui.theme.MeetaryThemeTokens
 
 private object Routes {
     const val HOME = "home"
@@ -45,10 +54,51 @@ private object Routes {
 @Composable
 fun MeetaryNavHost(container: AppContainer) {
     val navController = rememberNavController()
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME
+        startDestination = Routes.HOME,
+        enterTransition = {
+            if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                    initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                ) + fadeIn(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing))
+            }
+        },
+        exitTransition = {
+            if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    targetOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
+                ) + fadeOut(animationSpec = tween(durationMillis = 180))
+            }
+        },
+        popEnterTransition = {
+            if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    initialOffsetX = { fullWidth -> -(fullWidth * 0.08f).toInt() }
+                ) + fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            }
+        },
+        popExitTransition = {
+            if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    targetOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() }
+                ) + fadeOut(animationSpec = tween(durationMillis = 180))
+            }
+        }
     ) {
         composable(Routes.HOME) {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(container))

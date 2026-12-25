@@ -66,10 +66,12 @@ import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
 import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
@@ -234,7 +236,7 @@ fun ProjectDetailScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )
@@ -247,7 +249,7 @@ fun ProjectDetailScreen(
                             modifier = Modifier.padding(end = 12.dp)
                         ) {
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.Edit,
+                                icon = LucideIcons.Pencil,
                                 contentDescription = strings.editProjectTitle,
                                 onClick = {
                                     editNameDraft = ready.project.name
@@ -256,11 +258,12 @@ fun ProjectDetailScreen(
                                 }
                             )
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.DeleteOutline,
+                                icon = LucideIcons.Trash2,
                                 contentDescription = strings.deleteProjectDialogTitle,
                                 onClick = { showDeleteDialog = true },
                                 tint = colors.error,
-                                containerColor = colors.errorContainer
+                                containerColor = colors.errorContainer,
+                                borderColor = colors.error.copy(alpha = 0.25f)
                             )
                         }
                     }
@@ -311,11 +314,11 @@ fun ProjectDetailScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ModernIconBadge(
-                                    icon = Icons.Rounded.FolderOpen,
+                                    icon = LucideIcons.Folder,
                                     tint = colors.slateInk,
                                     containerColor = colors.slateSoft,
                                     size = 46.dp,
-                                    iconSize = 23.dp,
+                                    iconSize = 21.dp,
                                     cornerRadius = 14.dp
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -365,7 +368,12 @@ fun ProjectDetailScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
 
-                        if (selectedTab == 0) {
+                        ModernTabAnimatedContent(
+                            targetTab = selectedTab,
+                            modifier = Modifier.weight(1f),
+                            label = "project_tab_transition"
+                        ) { tab ->
+                        if (tab == 0) {
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -553,6 +561,7 @@ fun ProjectDetailScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -586,11 +595,11 @@ fun DocumentBreakdownRow(
             verticalAlignment = Alignment.Top
         ) {
             ModernIconBadge(
-                icon = Icons.Rounded.AccountTree,
+                icon = LucideIcons.Network,
                 tint = colors.slateInk,
                 containerColor = colors.slateSoft,
                 size = 42.dp,
-                iconSize = 20.dp,
+                iconSize = 19.dp,
                 cornerRadius = 12.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -622,12 +631,12 @@ fun DocumentBreakdownRow(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier
                     .padding(top = 10.dp)
-                    .size(20.dp)
+                    .size(18.dp)
             )
         }
 

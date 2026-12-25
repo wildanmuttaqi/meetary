@@ -78,10 +78,12 @@ import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
 import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.theme.MeetaryThemeTokens
@@ -278,7 +280,7 @@ fun DocumentBreakdownScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )
@@ -291,7 +293,7 @@ fun DocumentBreakdownScreen(
                     ) {
                         if (ready != null && ready.document.status == DocumentBreakdownStatus.COMPLETED) {
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.ContentCopy,
+                                icon = LucideIcons.Copy,
                                 contentDescription = strings.copySummaryCta,
                                 onClick = {
                                     val md = viewModel.formatMarkdown(ready.document)
@@ -301,17 +303,18 @@ fun DocumentBreakdownScreen(
                                 }
                             )
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.PictureAsPdf,
+                                icon = LucideIcons.FileDown,
                                 contentDescription = strings.sharePdfCta,
                                 onClick = { viewModel.shareMindMapPdf() },
                                 tint = colors.terracotta,
-                                containerColor = colors.accentSoft
+                                containerColor = colors.accentSoft,
+                                borderColor = colors.terracotta.copy(alpha = 0.25f)
                             )
                         }
                         if (ready != null) {
                             Box {
                                 ModernTonalIconButton(
-                                    icon = Icons.Rounded.MoreVert,
+                                    icon = LucideIcons.MoreVertical,
                                     contentDescription = strings.moreActionsLabel,
                                     onClick = { showOverflow = true }
                                 )
@@ -402,11 +405,11 @@ fun DocumentBreakdownScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ModernIconBadge(
-                                    icon = Icons.Rounded.AccountTree,
+                                    icon = LucideIcons.Network,
                                     tint = colors.slateInk,
                                     containerColor = colors.slateSoft,
                                     size = 44.dp,
-                                    iconSize = 22.dp
+                                    iconSize = 20.dp
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -462,7 +465,12 @@ fun DocumentBreakdownScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                                 )
 
-                                when (selectedTab) {
+                                ModernTabAnimatedContent(
+                                    targetTab = selectedTab,
+                                    modifier = Modifier.weight(1f),
+                                    label = "document_tab_transition"
+                                ) { tab ->
+                                    when (tab) {
                                     0 -> {
                                         LazyColumn(
                                             modifier = Modifier
@@ -709,6 +717,7 @@ fun DocumentBreakdownScreen(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                         }

@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.OpenActionTaskItem
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
 import com.atol.meetary.ui.components.ModernTonalIconButton
@@ -115,7 +116,7 @@ fun OpenTasksScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )
@@ -189,7 +190,7 @@ fun OpenTasksScreen(
                             EditorialEmptyState(
                                 title = strings.openTasksEmptyTitle,
                                 body = strings.openTasksEmptyBody,
-                                icon = Icons.Rounded.CheckCircleOutline,
+                                icon = LucideIcons.CheckCircle2,
                                 modifier = Modifier.padding(horizontal = 0.dp)
                             )
                         }

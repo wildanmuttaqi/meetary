@@ -93,9 +93,11 @@ import com.atol.meetary.ui.components.ChunkRow
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSegmentedTabBar
 import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.components.NotebookRule
 import com.atol.meetary.ui.i18n.LocalAppStrings
@@ -593,7 +595,7 @@ fun DetailScreen(
                 navigationIcon = {
                     Box(modifier = Modifier.padding(start = 12.dp)) {
                         ModernTonalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = LucideIcons.ArrowLeft,
                             contentDescription = strings.detailBackLabel,
                             onClick = onBack
                         )
@@ -606,7 +608,7 @@ fun DetailScreen(
                             modifier = Modifier.padding(end = 12.dp)
                         ) {
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.ContentCopy,
+                                icon = LucideIcons.Copy,
                                 contentDescription = strings.copySummaryCta,
                                 onClick = {
                                     val markdown = viewModel.formatShareText(readyDetails)
@@ -620,14 +622,15 @@ fun DetailScreen(
                                 }
                             )
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.PictureAsPdf,
+                                icon = LucideIcons.FileDown,
                                 contentDescription = strings.sharePdfCta,
                                 onClick = { viewModel.sharePdfDirectly() },
                                 tint = colors.terracotta,
-                                containerColor = colors.accentSoft
+                                containerColor = colors.accentSoft,
+                                borderColor = colors.terracotta.copy(alpha = 0.25f)
                             )
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.Share,
+                                icon = LucideIcons.Share2,
                                 contentDescription = strings.shareSummaryCta,
                                 onClick = {
                                     val markdown = viewModel.formatShareText(readyDetails)
@@ -641,7 +644,7 @@ fun DetailScreen(
                             )
                             Box {
                                 ModernTonalIconButton(
-                                    icon = Icons.Rounded.MoreVert,
+                                    icon = LucideIcons.MoreVertical,
                                     contentDescription = strings.moreActionsLabel,
                                     onClick = { showOverflowMenu = true }
                                 )
@@ -854,7 +857,12 @@ fun DetailScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
 
-                        when (selectedTab) {
+                        ModernTabAnimatedContent(
+                            targetTab = selectedTab,
+                            modifier = Modifier.weight(1f),
+                            label = "detail_tab_transition"
+                        ) { tab ->
+                            when (tab) {
                             0 -> {
                                 LazyColumn(
                                     modifier = Modifier
@@ -1560,6 +1568,7 @@ fun DetailScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

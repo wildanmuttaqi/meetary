@@ -2,19 +2,29 @@ package com.atol.meetary.ui.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,21 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -73,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
@@ -88,10 +85,12 @@ import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
 import com.atol.meetary.ui.components.EditorialLoadingState
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MeetaryMastheadTitle
 import com.atol.meetary.ui.components.ModernIconBadge
 import com.atol.meetary.ui.components.ModernPillBadge
 import com.atol.meetary.ui.components.ModernSurfaceCard
+import com.atol.meetary.ui.components.ModernTabAnimatedContent
 import com.atol.meetary.ui.components.ModernTonalIconButton
 import com.atol.meetary.ui.i18n.LocalAppStrings
 import com.atol.meetary.ui.projects.DocumentBreakdownRow
@@ -241,7 +240,7 @@ fun HomeScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 12.dp)
+                        modifier = Modifier.padding(end = 14.dp)
                     ) {
                         BadgedBox(
                             badge = {
@@ -256,18 +255,18 @@ fun HomeScreen(
                             }
                         ) {
                             ModernTonalIconButton(
-                                icon = Icons.Rounded.Checklist,
+                                icon = LucideIcons.ListChecks,
                                 contentDescription = strings.openTasksLabel,
                                 onClick = onOpenTasks
                             )
                         }
                         ModernTonalIconButton(
-                            icon = if (colors.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            icon = if (colors.isDark) LucideIcons.Sun else LucideIcons.Moon,
                             contentDescription = strings.toggleThemeLabel,
                             onClick = { viewModel.toggleLightDark(colors.isDark) }
                         )
                         ModernTonalIconButton(
-                            icon = Icons.Rounded.Settings,
+                            icon = LucideIcons.SlidersHorizontal,
                             contentDescription = strings.settingsLabel,
                             onClick = onOpenSettings
                         )
@@ -291,402 +290,401 @@ fun HomeScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
-            when (activeTab) {
-                0 -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 8.dp,
-                            bottom = 28.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (state.recordingState.isActive) {
-                            item(key = "active_recording_banner") {
-                                ActiveRecordingBanner(
-                                    title = state.recordingState.meetingTitle,
-                                    elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
-                                    chunkIndex = state.recordingState.currentChunkIndex,
-                                    onOpen = onStartRecording
-                                )
-                            }
-                        } else if (!state.isLoading) {
-                            item(key = "studio_hero_card") {
-                                StudioCaptureHeroCard(
-                                    meetingCount = state.meetings.size,
-                                    openTasksCount = state.openTasksCount,
-                                    isImporting = state.isImportingAudio,
-                                    onStartRecording = onStartRecording,
-                                    onImportAudio = { audioPicker.launch(arrayOf("audio/*")) }
-                                )
-                            }
-                        }
-
-                        if (state.isImportingAudio) {
-                            item(key = "importing_audio") {
-                                EditorialLoadingState(message = strings.importingAudioLabel)
-                            }
-                        }
-
-                        if (!state.hasApiKey && !state.isLoading) {
-                            item(key = "missing_key_banner") {
-                                EditorialAlertBanner(
-                                    title = strings.apiKeyMissingTitle,
-                                    body = strings.apiKeyMissingBody,
-                                    isError = false,
-                                    actionLabel = strings.configureApiKeyCta,
-                                    onAction = onOpenSettings
-                                )
-                            }
-                        }
-
-                        if (state.meetings.isNotEmpty()) {
-                            item(key = "search_bar") {
-                                OutlinedTextField(
-                                    value = state.searchQuery,
-                                    onValueChange = viewModel::onSearchQueryChanged,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = {
-                                        Text(
-                                            text = strings.searchPlaceholder,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.inkMuted
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Search,
-                                            contentDescription = null,
-                                            tint = colors.inkMuted
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (state.searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = strings.clearSearch,
-                                                    tint = colors.inkMuted
-                                                )
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = colors.sheet,
-                                        unfocusedContainerColor = colors.sheet,
-                                        focusedBorderColor = colors.slateInk,
-                                        unfocusedBorderColor = colors.rule,
-                                        focusedTextColor = colors.ink,
-                                        unfocusedTextColor = colors.ink
+            ModernTabAnimatedContent(
+                targetTab = activeTab,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
+                label = "home_tab_transition"
+            ) { tab ->
+                when (tab) {
+                    0 -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 28.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (state.recordingState.isActive) {
+                                item(key = "active_recording_banner") {
+                                    ActiveRecordingBanner(
+                                        title = state.recordingState.meetingTitle,
+                                        elapsed = MeetingRepository.formatTimestamp(state.recordingState.elapsedMillis),
+                                        chunkIndex = state.recordingState.currentChunkIndex,
+                                        onOpen = onStartRecording
                                     )
-                                )
-                            }
-                        }
-
-                        if (state.projectTags.isNotEmpty()) {
-                            item(key = "project_tags_row") {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item(key = "tag_all") {
-                                        FilterChip(
-                                            selected = state.selectedTag.isEmpty(),
-                                            onClick = { viewModel.onSelectProjectTag("") },
-                                            label = { Text(text = strings.allProjectsChip) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = colors.sheet,
-                                                labelColor = colors.ink,
-                                                selectedContainerColor = colors.slateInk,
-                                                selectedLabelColor = colors.onSlateInk
-                                            )
-                                        )
-                                    }
-                                    items(state.projectTags, key = { "tag_$it" }) { tag ->
-                                        FilterChip(
-                                            selected = state.selectedTag.equals(tag, ignoreCase = true),
-                                            onClick = { viewModel.onSelectProjectTag(tag) },
-                                            label = { Text(text = tag) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = colors.sheet,
-                                                labelColor = colors.ink,
-                                                selectedContainerColor = colors.slateInk,
-                                                selectedLabelColor = colors.onSlateInk
-                                            )
-                                        )
-                                    }
                                 }
-                            }
-                        }
-
-                        when {
-                            state.isLoading -> {
-                                item(key = "loading") {
-                                    EditorialLoadingState(message = strings.loadingArchive)
-                                }
-                            }
-
-                            state.meetings.isEmpty() -> {
-                                item(key = "empty_meetings") {
-                                    EditorialEmptyState(
-                                        title = strings.emptyMeetingsTitle,
-                                        body = strings.emptyMeetingsBody,
-                                        icon = Icons.Rounded.GraphicEq,
-                                        modifier = Modifier.padding(horizontal = 0.dp)
+                            } else if (!state.isLoading) {
+                                item(key = "studio_hero_card") {
+                                    StudioCaptureHeroCard(
+                                        meetingCount = state.meetings.size,
+                                        openTasksCount = state.openTasksCount,
+                                        isImporting = state.isImportingAudio,
+                                        onStartRecording = onStartRecording,
+                                        onImportAudio = { audioPicker.launch(arrayOf("audio/*")) }
                                     )
                                 }
                             }
 
-                            state.filteredMeetings.isEmpty() -> {
-                                item(key = "empty_search") {
-                                    EditorialEmptyState(
-                                        title = strings.emptySearchTitle,
-                                        body = strings.emptySearchBody,
-                                        actionLabel = strings.clearSearch,
-                                        onAction = viewModel::clearFilters,
-                                        icon = Icons.Rounded.Search,
-                                        modifier = Modifier.padding(horizontal = 0.dp)
+                            if (state.isImportingAudio) {
+                                item(key = "importing_audio") {
+                                    EditorialLoadingState(message = strings.importingAudioLabel)
+                                }
+                            }
+
+                            if (!state.hasApiKey && !state.isLoading) {
+                                item(key = "missing_key_banner") {
+                                    EditorialAlertBanner(
+                                        title = strings.apiKeyMissingTitle,
+                                        body = strings.apiKeyMissingBody,
+                                        isError = false,
+                                        actionLabel = strings.configureApiKeyCta,
+                                        onAction = onOpenSettings
                                     )
                                 }
                             }
 
-                            else -> {
-                                items(state.filteredMeetings, key = { it.meeting.id }) { item ->
-                                    MeetingArchiveRow(
-                                        item = item,
-                                        onClick = { onOpenMeeting(item.meeting.id) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                1 -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 8.dp,
-                            bottom = 28.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (!state.hasApiKey && !state.isLoading) {
-                            item(key = "doc_missing_key") {
-                                EditorialAlertBanner(
-                                    title = strings.apiKeyMissingTitle,
-                                    body = strings.apiKeyMissingBody,
-                                    isError = false,
-                                    actionLabel = strings.configureApiKeyCta,
-                                    onAction = onOpenSettings
-                                )
-                            }
-                        }
-
-                        item(key = "doc_actions_bar") {
-                            ModernSurfaceCard(
-                                cornerRadius = 20.dp,
-                                contentPadding = PaddingValues(18.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    ModernIconBadge(
-                                        icon = Icons.Rounded.AccountTree,
-                                        tint = colors.slateInk,
-                                        containerColor = colors.slateSoft,
-                                        size = 44.dp,
-                                        iconSize = 22.dp,
-                                        cornerRadius = 12.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = strings.navDocuments,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = colors.ink
-                                        )
-                                        Text(
-                                            text = strings.projectDocumentsCount(state.documents.size),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.inkMuted
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            documentPicker.launch(
-                                                arrayOf(
-                                                    "application/pdf",
-                                                    "text/plain",
-                                                    "text/markdown",
-                                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                                )
+                            if (state.meetings.isNotEmpty()) {
+                                item(key = "search_bar") {
+                                    OutlinedTextField(
+                                        value = state.searchQuery,
+                                        onValueChange = viewModel::onSearchQueryChanged,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        placeholder = {
+                                            Text(
+                                                text = strings.searchPlaceholder,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.inkMuted
                                             )
                                         },
-                                        enabled = !state.isImportingAudio,
-                                        modifier = Modifier.weight(1f),
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = LucideIcons.Search,
+                                                contentDescription = null,
+                                                tint = colors.inkMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (state.searchQuery.isNotEmpty()) {
+                                                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = strings.clearSearch,
+                                                        tint = colors.inkMuted
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        singleLine = true,
                                         shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(vertical = 12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = colors.terracotta,
-                                            contentColor = colors.onTerracotta
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = colors.sheet,
+                                            unfocusedContainerColor = colors.sheet,
+                                            focusedBorderColor = colors.slateInk,
+                                            unfocusedBorderColor = colors.rule,
+                                            focusedTextColor = colors.ink,
+                                            unfocusedTextColor = colors.ink
                                         )
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.UploadFile,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
+                                    )
+                                }
+                            }
+
+                            if (state.projectTags.isNotEmpty()) {
+                                item(key = "project_tags_row") {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        item(key = "tag_all") {
+                                            FilterChip(
+                                                selected = state.selectedTag.isEmpty(),
+                                                onClick = { viewModel.onSelectProjectTag("") },
+                                                label = { Text(text = strings.allProjectsChip) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = colors.sheet,
+                                                    labelColor = colors.ink,
+                                                    selectedContainerColor = colors.slateInk,
+                                                    selectedLabelColor = colors.onSlateInk
+                                                )
+                                            )
+                                        }
+                                        items(state.projectTags, key = { "tag_$it" }) { tag ->
+                                            FilterChip(
+                                                selected = state.selectedTag.equals(tag, ignoreCase = true),
+                                                onClick = { viewModel.onSelectProjectTag(tag) },
+                                                label = { Text(text = tag) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = colors.sheet,
+                                                    labelColor = colors.ink,
+                                                    selectedContainerColor = colors.slateInk,
+                                                    selectedLabelColor = colors.onSlateInk
+                                                )
+                                            )
+                                        }
                                     }
-                                    OutlinedButton(
-                                        onClick = { showPasteDocDialog = true },
-                                        enabled = !state.isImportingAudio,
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                        border = BorderStroke(1.dp, colors.rule)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Description,
-                                            contentDescription = null,
-                                            tint = colors.ink,
-                                            modifier = Modifier.size(18.dp)
+                                }
+                            }
+
+                            when {
+                                state.isLoading -> {
+                                    item(key = "loading") {
+                                        EditorialLoadingState(message = strings.loadingArchive)
+                                    }
+                                }
+
+                                state.meetings.isEmpty() -> {
+                                    item(key = "empty_meetings") {
+                                        EditorialEmptyState(
+                                            title = strings.emptyMeetingsTitle,
+                                            body = strings.emptyMeetingsBody,
+                                            icon = LucideIcons.AudioLines
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                    }
+                                }
+
+                                state.filteredMeetings.isEmpty() -> {
+                                    item(key = "empty_search") {
+                                        EditorialEmptyState(
+                                            title = strings.emptySearchTitle,
+                                            body = strings.emptySearchBody,
+                                            actionLabel = strings.clearSearch,
+                                            onAction = viewModel::clearFilters,
+                                            icon = LucideIcons.Search
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    items(state.filteredMeetings, key = { it.meeting.id }) { item ->
+                                        MeetingArchiveRow(
+                                            item = item,
+                                            onClick = { onOpenMeeting(item.meeting.id) }
+                                        )
                                     }
                                 }
                             }
                         }
-
-                        if (state.isImportingAudio) {
-                            item(key = "doc_loading") {
-                                EditorialLoadingState(message = strings.analyzingDocumentLabel)
-                            }
-                        }
-
-                        if (state.documents.isEmpty() && !state.isLoading) {
-                            item(key = "docs_empty") {
-                                EditorialEmptyState(
-                                    title = strings.emptyDocumentsTitle,
-                                    body = strings.emptyDocumentsBody,
-                                    icon = Icons.Rounded.AccountTree,
-                                    modifier = Modifier.padding(horizontal = 0.dp)
-                                )
-                            }
-                        } else {
-                            items(state.documents, key = { it.id }) { doc ->
-                                DocumentBreakdownRow(
-                                    doc = doc,
-                                    projectName = doc.projectId?.let { projectNamesById[it] },
-                                    onClick = { onOpenDocument(doc.id) }
-                                )
-                            }
-                        }
                     }
-                }
 
-                2 -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 8.dp,
-                            bottom = 28.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item(key = "projects_header_card") {
-                            ModernSurfaceCard(
-                                cornerRadius = 20.dp,
-                                contentPadding = PaddingValues(18.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                    1 -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 28.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (!state.hasApiKey && !state.isLoading) {
+                                item(key = "doc_missing_key") {
+                                    EditorialAlertBanner(
+                                        title = strings.apiKeyMissingTitle,
+                                        body = strings.apiKeyMissingBody,
+                                        isError = false,
+                                        actionLabel = strings.configureApiKeyCta,
+                                        onAction = onOpenSettings
+                                    )
+                                }
+                            }
+
+                            item(key = "doc_actions_bar") {
+                                ModernSurfaceCard(
+                                    cornerRadius = 20.dp,
+                                    contentPadding = PaddingValues(18.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         ModernIconBadge(
-                                            icon = Icons.Rounded.FolderOpen,
+                                            icon = LucideIcons.Network,
                                             tint = colors.slateInk,
                                             containerColor = colors.slateSoft,
                                             size = 44.dp,
-                                            iconSize = 22.dp,
+                                            iconSize = 20.dp,
                                             cornerRadius = 12.dp
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = strings.navProjects,
+                                                text = strings.navDocuments,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 color = colors.ink
                                             )
                                             Text(
-                                                text = "${state.projects.size}",
+                                                text = strings.projectDocumentsCount(state.documents.size),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = colors.inkMuted
                                             )
                                         }
                                     }
-                                    Button(
-                                        onClick = { showCreateProjectDialog = true },
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = colors.terracotta,
-                                            contentColor = colors.onTerracotta
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelLarge)
+                                        Button(
+                                            onClick = {
+                                                documentPicker.launch(
+                                                    arrayOf(
+                                                        "application/pdf",
+                                                        "text/plain",
+                                                        "text/markdown",
+                                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                                    )
+                                                )
+                                            },
+                                            enabled = !state.isImportingAudio,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(vertical = 12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.terracotta,
+                                                contentColor = colors.onTerracotta
+                                            )
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.Upload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(7.dp))
+                                            Text(text = strings.uploadDocumentCta, style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showPasteDocDialog = true },
+                                            enabled = !state.isImportingAudio,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                            border = BorderStroke(1.dp, colors.rule)
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.FileText,
+                                                contentDescription = null,
+                                                tint = colors.ink,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(7.dp))
+                                            Text(text = strings.pasteTextShortCta, color = colors.ink)
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        if (state.projects.isEmpty() && !state.isLoading) {
-                            item(key = "projects_empty") {
-                                EditorialEmptyState(
-                                    title = strings.emptyProjectsTitle,
-                                    body = strings.emptyProjectsBody,
-                                    actionLabel = strings.createProjectCta,
-                                    onAction = { showCreateProjectDialog = true },
-                                    icon = Icons.Rounded.FolderOpen,
-                                    modifier = Modifier.padding(horizontal = 0.dp)
-                                )
+                            if (state.isImportingAudio) {
+                                item(key = "doc_loading") {
+                                    EditorialLoadingState(message = strings.analyzingDocumentLabel)
+                                }
                             }
-                        } else {
-                            items(state.projects, key = { it.project.id }) { proj ->
-                                ProjectRow(
-                                    item = proj,
-                                    onClick = { onOpenProject(proj.project.id) }
-                                )
+
+                            if (state.documents.isEmpty() && !state.isLoading) {
+                                item(key = "docs_empty") {
+                                    EditorialEmptyState(
+                                        title = strings.emptyDocumentsTitle,
+                                        body = strings.emptyDocumentsBody,
+                                        icon = LucideIcons.Network
+                                    )
+                                }
+                            } else {
+                                items(state.documents, key = { it.id }) { doc ->
+                                    DocumentBreakdownRow(
+                                        doc = doc,
+                                        projectName = doc.projectId?.let { projectNamesById[it] },
+                                        onClick = { onOpenDocument(doc.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 28.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "projects_header_card") {
+                                ModernSurfaceCard(
+                                    cornerRadius = 20.dp,
+                                    contentPadding = PaddingValues(18.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            ModernIconBadge(
+                                                icon = LucideIcons.Folder,
+                                                tint = colors.slateInk,
+                                                containerColor = colors.slateSoft,
+                                                size = 44.dp,
+                                                iconSize = 20.dp,
+                                                cornerRadius = 12.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = strings.navProjects,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = colors.ink
+                                                )
+                                                Text(
+                                                    text = "${state.projects.size}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.inkMuted
+                                                )
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { showCreateProjectDialog = true },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.terracotta,
+                                                contentColor = colors.onTerracotta
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.Plus,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = strings.createProjectCta, style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.projects.isEmpty() && !state.isLoading) {
+                                item(key = "projects_empty") {
+                                    EditorialEmptyState(
+                                        title = strings.emptyProjectsTitle,
+                                        body = strings.emptyProjectsBody,
+                                        actionLabel = strings.createProjectCta,
+                                        onAction = { showCreateProjectDialog = true },
+                                        icon = LucideIcons.Folder
+                                    )
+                                }
+                            } else {
+                                items(state.projects, key = { it.project.id }) { proj ->
+                                    ProjectRow(
+                                        item = proj,
+                                        onClick = { onOpenProject(proj.project.id) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -715,43 +713,35 @@ private fun StudioCaptureHeroCard(
         shadowElevation = if (colors.isDark) 0.dp else 4.dp
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = strings.homeSubtitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onHeroSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = Color.White.copy(alpha = 0.09f),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
                     Text(
-                        text = strings.homeSubtitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onHeroSurface
+                        text = strings.projectMeetingsCount(meetingCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onHeroMuted,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.10f),
-                            shape = RoundedCornerShape(20.dp)
-                        ) {
-                            Text(
-                                text = strings.projectMeetingsCount(meetingCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onHeroMuted,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                        if (openTasksCount > 0) {
-                            Surface(
-                                color = colors.terracotta.copy(alpha = 0.24f),
-                                shape = RoundedCornerShape(20.dp)
-                            ) {
-                                Text(
-                                    text = "$openTasksCount ${strings.openTasksLabel.lowercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFC1B8),
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
+                }
+                if (openTasksCount > 0) {
+                    Surface(
+                        color = colors.terracotta.copy(alpha = 0.24f),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Text(
+                            text = "$openTasksCount ${strings.openTasksLabel.lowercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFC1B8),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -773,9 +763,9 @@ private fun StudioCaptureHeroCard(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Mic,
+                        imageVector = LucideIcons.Mic,
                         contentDescription = null,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -787,7 +777,7 @@ private fun StudioCaptureHeroCard(
                     onClick = onImportAudio,
                     enabled = !isImporting,
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.10f),
+                    color = Color.White.copy(alpha = 0.09f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
                     Row(
@@ -795,12 +785,12 @@ private fun StudioCaptureHeroCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AudioFile,
+                            imageVector = LucideIcons.FileAudio,
                             contentDescription = strings.importAudioCta,
                             tint = colors.onHeroSurface,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
                         Text(
                             text = strings.importShortCta,
                             style = MaterialTheme.typography.labelLarge,
@@ -813,6 +803,7 @@ private fun StudioCaptureHeroCard(
     }
 }
 
+// Floating pill dock with spring-animated gliding active highlight and crisp Lucide icons.
 @Composable
 private fun FloatingBottomNavDock(
     activeTab: Int,
@@ -822,6 +813,13 @@ private fun FloatingBottomNavDock(
     projectsLabel: String
 ) {
     val colors = MeetaryThemeTokens.colors
+    val reducedMotion = MeetaryThemeTokens.reducedMotion
+    val items = listOf(
+        Triple(0, meetingsLabel, LucideIcons.Mic),
+        Triple(1, documentsLabel, LucideIcons.Network),
+        Triple(2, projectsLabel, LucideIcons.Folder)
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -838,33 +836,51 @@ private fun FloatingBottomNavDock(
             border = BorderStroke(1.dp, colors.rule),
             shadowElevation = if (colors.isDark) 2.dp else 8.dp
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .height(64.dp)
+                    .padding(6.dp)
             ) {
-                DockNavItem(
-                    label = meetingsLabel,
-                    icon = Icons.Rounded.Mic,
-                    selected = activeTab == 0,
-                    onClick = { onSelectTab(0) },
-                    modifier = Modifier.weight(1f)
+                val itemWidth = maxWidth / items.size
+                val targetOffset = itemWidth * activeTab.coerceIn(0, items.lastIndex)
+                val indicatorOffset by animateDpAsState(
+                    targetValue = targetOffset,
+                    animationSpec = if (reducedMotion) {
+                        tween(0)
+                    } else {
+                        spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    },
+                    label = "dock_pill_offset"
                 )
-                DockNavItem(
-                    label = documentsLabel,
-                    icon = Icons.Rounded.AccountTree,
-                    selected = activeTab == 1,
-                    onClick = { onSelectTab(1) },
-                    modifier = Modifier.weight(1f)
-                )
-                DockNavItem(
-                    label = projectsLabel,
-                    icon = Icons.Rounded.FolderOpen,
-                    selected = activeTab == 2,
-                    onClick = { onSelectTab(2) },
-                    modifier = Modifier.weight(1f)
-                )
+
+                Surface(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(itemWidth)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.accentSoft,
+                    border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.22f))
+                ) {}
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    items.forEach { (index, label, icon) ->
+                        DockNavItem(
+                            label = label,
+                            icon = icon,
+                            selected = activeTab == index,
+                            reducedMotion = reducedMotion,
+                            onClick = { onSelectTab(index) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
             }
         }
     }
@@ -875,37 +891,56 @@ private fun DockNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    reducedMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MeetaryThemeTokens.colors
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) colors.accentSoft else Color.Transparent
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) colors.terracotta else colors.inkMuted,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+        label = "dock_item_color_$label"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.09f else 1f,
+        animationSpec = if (reducedMotion) {
+            tween(0)
+        } else {
+            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+        },
+        label = "dock_item_scale_$label"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) colors.terracotta else colors.inkMuted,
-                modifier = Modifier.size(21.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (selected) colors.terracotta else colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier
+                .size(19.dp)
+                .scale(iconScale)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -923,11 +958,11 @@ private fun ProjectRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ModernIconBadge(
-                icon = Icons.Rounded.FolderOpen,
+                icon = LucideIcons.Folder,
                 tint = colors.slateInk,
                 containerColor = colors.slateSoft,
                 size = 44.dp,
-                iconSize = 22.dp,
+                iconSize = 20.dp,
                 cornerRadius = 12.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -953,10 +988,10 @@ private fun ProjectRow(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null,
                 tint = colors.inkMuted,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -1072,7 +1107,7 @@ private fun MeetingArchiveRow(
             verticalAlignment = Alignment.Top
         ) {
             ModernIconBadge(
-                icon = Icons.Rounded.GraphicEq,
+                icon = LucideIcons.AudioLines,
                 tint = when (item.meeting.status) {
                     MeetingStatus.RECORDING -> colors.terracotta
                     MeetingStatus.ATTENTION_NEEDED -> colors.error
@@ -1084,7 +1119,7 @@ private fun MeetingArchiveRow(
                     else -> colors.slateSoft
                 },
                 size = 42.dp,
-                iconSize = 20.dp,
+                iconSize = 19.dp,
                 cornerRadius = 12.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -1119,12 +1154,12 @@ private fun MeetingArchiveRow(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null,
                 tint = colors.inkMuted,
                 modifier = Modifier
                     .padding(top = 10.dp)
-                    .size(20.dp)
+                    .size(18.dp)
             )
         }
 
