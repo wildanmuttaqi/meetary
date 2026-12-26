@@ -8,6 +8,7 @@ import com.atol.meetary.data.local.BrainstormItem
 import com.atol.meetary.data.local.DocumentBreakdownEntity
 import com.atol.meetary.data.local.MeetingEntity
 import com.atol.meetary.data.local.MeetingWithDetails
+import com.atol.meetary.data.local.MindMapNode
 import com.atol.meetary.data.local.SummaryLanguage
 import com.atol.meetary.data.remote.ChunkExtractionPayload
 import com.atol.meetary.data.remote.GeminiApiException
@@ -415,5 +416,31 @@ class LongAudioProcessingTest {
             "3.0 Architecture Update",
             MeetingRepository.stripLeadingListMarker("3.0 Architecture Update")
         )
+    }
+
+    @Test
+    fun mindMapTreeHelpers_findCountAndRemoveNodesSafely() {
+        val tree = MindMapNode(
+            id = "root",
+            label = "KAK",
+            children = listOf(
+                MindMapNode(
+                    id = "n1",
+                    label = "Alur Pelaporan",
+                    children = listOf(
+                        MindMapNode(id = "n1_1", label = "Upload Bukti SISPEMA")
+                    )
+                ),
+                MindMapNode(id = "u_idea", label = "Bagaimana jika sistem SISPEMA down?")
+            )
+        )
+        assertEquals(3, MeetingRepository.countDescendants(tree))
+        assertEquals(1, MeetingRepository.countDescendants(tree.children[0]))
+        assertEquals("u_idea", MeetingRepository.findNodeIdByLabel(tree, "Bagaimana jika sistem SISPEMA down?"))
+
+        val (afterDelete, removed) = MeetingRepository.removeNodeFromTree(tree, "u_idea")
+        assertTrue(removed)
+        assertEquals(1, afterDelete.children.size)
+        assertEquals(null, MeetingRepository.findNodeIdByLabel(afterDelete, "Bagaimana jika sistem SISPEMA down?"))
     }
 }

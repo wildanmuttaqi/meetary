@@ -429,6 +429,37 @@ class MeetingRepository(
         )
     }
 
+    suspend fun deleteMindMapNode(docId: String, nodeId: String): Boolean {
+        val doc = dao.getDocumentBreakdown(docId) ?: return false
+        if (doc.mindMapRoot.id == nodeId) return false
+        val (updatedRoot, removed) = removeNodeFromTree(doc.mindMapRoot, nodeId)
+        if (!removed) return false
+        dao.updateDocumentBreakdown(
+            doc.copy(
+                mindMapRoot = updatedRoot,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        return true
+    }
+
+    suspend fun deleteBrainstormItem(docId: String, index: Int): Boolean {
+        val doc = dao.getDocumentBreakdown(docId) ?: return false
+        val currentItems = doc.brainstormItems.ifEmpty {
+            doc.brainstormPrompts.map { com.atol.meetary.data.local.BrainstormItem(question = it) }
+        }
+        if (index !in currentItems.indices) return false
+        val updated = currentItems.toMutableList().apply { removeAt(index) }
+        dao.updateDocumentBreakdown(
+            doc.copy(
+                brainstormItems = updated,
+                brainstormPrompts = updated.map { it.question },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        return true
+    }
+
     suspend fun applyAiEditToDocumentBrainstorming(docId: String, instruction: String): Result<String> {
         val cleaned = instruction.trim()
         if (cleaned.isEmpty()) return Result.failure(IllegalArgumentException("Edit instruction is empty"))
@@ -1656,6 +1687,36 @@ class MeetingRepository(
             val noteWords = cleanedNotes.split(" ").filter { it.length >= 2 }
             return !notesLooksLikeNoSpeech && noteWords.size >= 5 && !transcriptLooksLikeNoSpeech
         }
+
+        fun removeNodeFromTree(current: MindMapNode, targetId: String): Pair<MindMapNode, Boolean> {
+            var removedAny = false
+            val keptChildren = mutableListOf<MindMapNode>()
+            for (child in current.children) {
+                if (child.id == targetId) {
+                    removedAny = true
+                } else {
+                    val (updatedChild, childRemoved) = removeNodeFromTree(child, targetId)
+                    if (childRemoved) removedAny = true
+                    keptChildren += updatedChild
+                }
+            }
+            return current.copy(children = keptChildren) to removedAny
+        }
+
+        fun findNodeIdByLabel(current: MindMapNode, label: String): String? {
+            val needle = label.trim()
+            if (needle.isEmpty()) return null
+            for (child in current.children) {
+                if (child.label.trim().equals(needle, ignoreCase = true)) {
+                    return child.id
+                }
+                findNodeIdByLabel(child, needle)?.let { return it }
+            }
+            return null
+        }
+
+        fun countDescendants(node: MindMapNode): Int =
+            node.children.sumOf { 1 + countDescendants(it) }
 
         private val LEADING_LIST_MARKER = Regex("""^(?:\d{1,3}\s*[.):]\s+|[-*•]\s+)""")
 

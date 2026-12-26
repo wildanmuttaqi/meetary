@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atol.meetary.data.local.BrainstormItem
 import com.atol.meetary.data.local.DocumentBreakdownStatus
 import com.atol.meetary.data.local.MindMapNode
+import com.atol.meetary.data.repository.MeetingRepository
 import com.atol.meetary.ui.components.AiEditBottomSheet
 import com.atol.meetary.ui.components.EditorialAlertBanner
 import com.atol.meetary.ui.components.EditorialEmptyState
@@ -128,9 +129,18 @@ fun DocumentBreakdownScreen(
     var showBrainstormAiSheet by remember { mutableStateOf(false) }
     var brainstormInstructionDraft by remember { mutableStateOf("") }
     var addNodeParentId by remember { mutableStateOf<String?>(null) }
+    var deleteNodeConfirmTarget by remember { mutableStateOf<MindMapNode?>(null) }
     var newNodeLabel by remember { mutableStateOf("") }
     var newNodeNote by remember { mutableStateOf("") }
     val collapsedMap = remember { mutableStateMapOf<String, Boolean>() }
+
+    fun handleDeleteMindMapNode(node: MindMapNode) {
+        if (node.children.isNotEmpty()) {
+            deleteNodeConfirmTarget = node
+        } else {
+            viewModel.deleteMindMapNode(node.id, strings.deletedMindMapNodeSnackbar)
+        }
+    }
 
     val ready = uiState as? DocumentDetailUiState.Ready
 
@@ -222,6 +232,34 @@ fun DocumentBreakdownScreen(
             },
             dismissButton = {
                 TextButton(onClick = { addNodeParentId = null }) {
+                    Text(text = strings.cancelLabel, color = colors.inkMuted)
+                }
+            }
+        )
+    }
+
+    deleteNodeConfirmTarget?.let { target ->
+        val descendantCount = remember(target) { MeetingRepository.countDescendants(target) }
+        AlertDialog(
+            onDismissRequest = { deleteNodeConfirmTarget = null },
+            containerColor = colors.sheet,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkMuted,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(text = strings.deleteMindMapBranchTitle) },
+            text = { Text(text = strings.deleteMindMapBranchBody(descendantCount)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteNodeConfirmTarget = null
+                        viewModel.deleteMindMapNode(target.id, strings.deletedMindMapNodeSnackbar)
+                    }
+                ) {
+                    Text(text = strings.confirmDeleteLabel, color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteNodeConfirmTarget = null }) {
                     Text(text = strings.cancelLabel, color = colors.inkMuted)
                 }
             }
@@ -607,43 +645,44 @@ fun DocumentBreakdownScreen(
                                         ) {
                                             item(key = "mindmap_mode_bar") {
                                                 Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        FilterChip(
-                                                            selected = useVisualCanvas,
-                                                            onClick = { useVisualCanvas = true },
-                                                            label = { Text(strings.mindMapCanvasMode) },
-                                                            shape = RoundedCornerShape(10.dp),
-                                                            colors = FilterChipDefaults.filterChipColors(
-                                                                containerColor = colors.sheet,
-                                                                labelColor = colors.ink,
-                                                                selectedContainerColor = colors.slateInk,
-                                                                selectedLabelColor = colors.onSlateInk
-                                                            )
+                                                    FilterChip(
+                                                        selected = useVisualCanvas,
+                                                        onClick = { useVisualCanvas = true },
+                                                        label = { Text(strings.mindMapCanvasMode, maxLines = 1, softWrap = false) },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            containerColor = colors.sheet,
+                                                            labelColor = colors.ink,
+                                                            selectedContainerColor = colors.slateInk,
+                                                            selectedLabelColor = colors.onSlateInk
                                                         )
-                                                        FilterChip(
-                                                            selected = !useVisualCanvas,
-                                                            onClick = { useVisualCanvas = false },
-                                                            label = { Text(strings.mindMapOutlineMode) },
-                                                            shape = RoundedCornerShape(10.dp),
-                                                            colors = FilterChipDefaults.filterChipColors(
-                                                                containerColor = colors.sheet,
-                                                                labelColor = colors.ink,
-                                                                selectedContainerColor = colors.slateInk,
-                                                                selectedLabelColor = colors.onSlateInk
-                                                            )
+                                                    )
+                                                    FilterChip(
+                                                        selected = !useVisualCanvas,
+                                                        onClick = { useVisualCanvas = false },
+                                                        label = { Text(strings.mindMapOutlineMode, maxLines = 1, softWrap = false) },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            containerColor = colors.sheet,
+                                                            labelColor = colors.ink,
+                                                            selectedContainerColor = colors.slateInk,
+                                                            selectedLabelColor = colors.onSlateInk
                                                         )
-                                                    }
+                                                    )
                                                     Surface(
                                                         onClick = { addNodeParentId = doc.mindMapRoot.id },
                                                         shape = RoundedCornerShape(10.dp),
-                                                        color = colors.accentSoft
+                                                        color = colors.accentSoft,
+                                                        border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.3f))
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
                                                             Icon(
@@ -655,8 +694,10 @@ fun DocumentBreakdownScreen(
                                                             Spacer(modifier = Modifier.width(4.dp))
                                                             Text(
                                                                 text = strings.addNodeShortCta,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = colors.terracotta
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = colors.terracotta,
+                                                                maxLines = 1,
+                                                                softWrap = false
                                                             )
                                                         }
                                                     }
@@ -667,7 +708,8 @@ fun DocumentBreakdownScreen(
                                                 item(key = "mindmap_canvas") {
                                                     InteractiveMindMapCanvas(
                                                         root = doc.mindMapRoot,
-                                                        onAddChildToNode = { parentId -> addNodeParentId = parentId }
+                                                        onAddChildToNode = { parentId -> addNodeParentId = parentId },
+                                                        onDeleteNode = ::handleDeleteMindMapNode
                                                     )
                                                 }
                                                 item(key = "mindmap_canvas_hint") {
@@ -684,7 +726,8 @@ fun DocumentBreakdownScreen(
                                                         node = doc.mindMapRoot,
                                                         depth = 0,
                                                         collapsedMap = collapsedMap,
-                                                        onAddChild = { parentId -> addNodeParentId = parentId }
+                                                        onAddChild = { parentId -> addNodeParentId = parentId },
+                                                        onDeleteNode = ::handleDeleteMindMapNode
                                                     )
                                                 }
                                             }
@@ -728,29 +771,29 @@ fun DocumentBreakdownScreen(
 
                                             item(key = "workflow_mode_bar") {
                                                 Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        listOf(
-                                                            0 to strings.workflowDiagramMode,
-                                                            1 to strings.workflowMermaidCodeMode,
-                                                            2 to strings.workflowListMode
-                                                        ).forEach { (mode, label) ->
-                                                            FilterChip(
-                                                                selected = workflowViewMode == mode,
-                                                                onClick = { workflowViewMode = mode },
-                                                                label = { Text(label) },
-                                                                shape = RoundedCornerShape(10.dp),
-                                                                colors = FilterChipDefaults.filterChipColors(
-                                                                    containerColor = colors.sheet,
-                                                                    labelColor = colors.ink,
-                                                                    selectedContainerColor = colors.slateInk,
-                                                                    selectedLabelColor = colors.onSlateInk
-                                                                )
+                                                    listOf(
+                                                        0 to strings.workflowDiagramMode,
+                                                        1 to strings.workflowMermaidCodeMode,
+                                                        2 to strings.workflowListMode
+                                                    ).forEach { (mode, label) ->
+                                                        FilterChip(
+                                                            selected = workflowViewMode == mode,
+                                                            onClick = { workflowViewMode = mode },
+                                                            label = { Text(label, maxLines = 1, softWrap = false) },
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            colors = FilterChipDefaults.filterChipColors(
+                                                                containerColor = colors.sheet,
+                                                                labelColor = colors.ink,
+                                                                selectedContainerColor = colors.slateInk,
+                                                                selectedLabelColor = colors.onSlateInk
                                                             )
-                                                        }
+                                                        )
                                                     }
                                                     if (effectiveMermaid.isNotBlank()) {
                                                         Surface(
@@ -760,10 +803,11 @@ fun DocumentBreakdownScreen(
                                                                 scope.launch { snackbarHostState.showSnackbar(strings.copiedMermaidSnackbar) }
                                                             },
                                                             shape = RoundedCornerShape(10.dp),
-                                                            color = colors.accentSoft
+                                                            color = colors.accentSoft,
+                                                            border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.3f))
                                                         ) {
                                                             Row(
-                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                                                 verticalAlignment = Alignment.CenterVertically
                                                             ) {
                                                                 Icon(
@@ -772,11 +816,13 @@ fun DocumentBreakdownScreen(
                                                                     modifier = Modifier.size(14.dp),
                                                                     tint = colors.terracotta
                                                                 )
-                                                                Spacer(modifier = Modifier.width(5.dp))
+                                                                Spacer(modifier = Modifier.width(6.dp))
                                                                 Text(
                                                                     text = strings.copyMermaidCta,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = colors.terracotta
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = colors.terracotta,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
                                                                 )
                                                             }
                                                         }
@@ -981,7 +1027,11 @@ fun DocumentBreakdownScreen(
                                                 }
                                             }
 
-                                            itemsIndexed(resolvedBrainstormItems, key = { i, _ -> "bp_$i" }) { idx, item ->
+                                            itemsIndexed(resolvedBrainstormItems, key = { i, item -> "bp_${i}_${item.question.hashCode()}" }) { idx, item ->
+                                                val nodeLabel = remember(item.question) { item.question.take(64) }
+                                                val linkedMindMapNodeId = remember(doc.mindMapRoot, nodeLabel) {
+                                                    MeetingRepository.findNodeIdByLabel(doc.mindMapRoot, nodeLabel)
+                                                }
                                                 ModernSurfaceCard(
                                                     cornerRadius = 16.dp,
                                                     contentPadding = PaddingValues(16.dp)
@@ -1015,6 +1065,19 @@ fun DocumentBreakdownScreen(
                                                                     containerColor = colors.accentSoft
                                                                 )
                                                             }
+                                                        }
+                                                        IconButton(
+                                                            onClick = {
+                                                                viewModel.deleteBrainstormItem(idx, strings.deletedBrainstormItemSnackbar)
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = LucideIcons.Trash2,
+                                                                contentDescription = strings.deleteBrainstormItemCta,
+                                                                tint = colors.inkMuted,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
                                                         }
                                                     }
 
@@ -1059,37 +1122,74 @@ fun DocumentBreakdownScreen(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.End
                                                     ) {
-                                                        Surface(
-                                                            onClick = {
-                                                                val noteText = if (item.purpose.isNotBlank()) {
-                                                                    "${item.question}\n${strings.brainstormPurposeLabel}: ${item.purpose}"
-                                                                } else {
-                                                                    item.question
-                                                                }
-                                                                viewModel.addChildNode(doc.mindMapRoot.id, item.question.take(64), noteText)
-                                                                scope.launch {
-                                                                    snackbarHostState.showSnackbar(strings.addedToMindMapSnackbar)
-                                                                }
-                                                            },
-                                                            shape = RoundedCornerShape(10.dp),
-                                                            color = colors.accentSoft
-                                                        ) {
-                                                            Row(
-                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                                                verticalAlignment = Alignment.CenterVertically
+                                                        if (linkedMindMapNodeId != null) {
+                                                            Surface(
+                                                                onClick = {
+                                                                    viewModel.deleteMindMapNode(
+                                                                        linkedMindMapNodeId,
+                                                                        strings.removedFromMindMapSnackbar
+                                                                    )
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                color = colors.errorContainer,
+                                                                border = BorderStroke(1.dp, colors.error.copy(alpha = 0.28f))
                                                             ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Add,
-                                                                    contentDescription = null,
-                                                                    modifier = Modifier.size(15.dp),
-                                                                    tint = colors.terracotta
-                                                                )
-                                                                Spacer(modifier = Modifier.width(4.dp))
-                                                                Text(
-                                                                    text = strings.addToMindMapCta,
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = colors.terracotta
-                                                                )
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = LucideIcons.Trash2,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(14.dp),
+                                                                        tint = colors.error
+                                                                    )
+                                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                                    Text(
+                                                                        text = strings.removeFromMindMapCta,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = colors.error,
+                                                                        maxLines = 1,
+                                                                        softWrap = false
+                                                                    )
+                                                                }
+                                                            }
+                                                        } else {
+                                                            Surface(
+                                                                onClick = {
+                                                                    val noteText = if (item.purpose.isNotBlank()) {
+                                                                        "${item.question}\n${strings.brainstormPurposeLabel}: ${item.purpose}"
+                                                                    } else {
+                                                                        item.question
+                                                                    }
+                                                                    viewModel.addChildNode(doc.mindMapRoot.id, nodeLabel, noteText)
+                                                                    scope.launch {
+                                                                        snackbarHostState.showSnackbar(strings.addedToMindMapSnackbar)
+                                                                    }
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                color = colors.accentSoft,
+                                                                border = BorderStroke(1.dp, colors.terracotta.copy(alpha = 0.3f))
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Add,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(15.dp),
+                                                                        tint = colors.terracotta
+                                                                    )
+                                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                                    Text(
+                                                                        text = strings.addToMindMapCta,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = colors.terracotta,
+                                                                        maxLines = 1,
+                                                                        softWrap = false
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1113,7 +1213,8 @@ private fun MindMapOutlineTree(
     node: MindMapNode,
     depth: Int,
     collapsedMap: MutableMap<String, Boolean>,
-    onAddChild: (String) -> Unit
+    onAddChild: (String) -> Unit,
+    onDeleteNode: (MindMapNode) -> Unit
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
@@ -1134,7 +1235,7 @@ private fun MindMapOutlineTree(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = hasChildren) { collapsedMap[node.id] = !isCollapsed }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (hasChildren) {
@@ -1161,7 +1262,23 @@ private fun MindMapOutlineTree(
                         )
                     }
                 }
-                IconButton(onClick = { onAddChild(node.id) }) {
+                if (depth > 0) {
+                    IconButton(
+                        onClick = { onDeleteNode(node) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = LucideIcons.Trash2,
+                            contentDescription = strings.deleteMindMapNodeCta,
+                            tint = colors.error.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { onAddChild(node.id) },
+                    modifier = Modifier.size(34.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = strings.addBrainstormNodeTitle,
@@ -1178,7 +1295,8 @@ private fun MindMapOutlineTree(
                     node = child,
                     depth = depth + 1,
                     collapsedMap = collapsedMap,
-                    onAddChild = onAddChild
+                    onAddChild = onAddChild,
+                    onDeleteNode = onDeleteNode
                 )
             }
         }

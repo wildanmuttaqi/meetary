@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.atol.meetary.data.local.MindMapNode
+import com.atol.meetary.ui.components.LucideIcons
 import com.atol.meetary.ui.components.MarkdownInlineText
 import com.atol.meetary.ui.components.MarkdownParser
 import com.atol.meetary.ui.i18n.LocalAppStrings
@@ -85,7 +86,8 @@ private data class PositionedMindNode(
 fun InteractiveMindMapCanvas(
     root: MindMapNode,
     modifier: Modifier = Modifier,
-    onAddChildToNode: ((String) -> Unit)? = null
+    onAddChildToNode: ((String) -> Unit)? = null,
+    onDeleteNode: ((MindMapNode) -> Unit)? = null
 ) {
     var showFullscreen by remember { mutableStateOf(false) }
 
@@ -96,7 +98,8 @@ fun InteractiveMindMapCanvas(
             .height(500.dp),
         isFullscreen = false,
         onToggleFullscreen = { showFullscreen = true },
-        onAddChildToNode = onAddChildToNode
+        onAddChildToNode = onAddChildToNode,
+        onDeleteNode = onDeleteNode
     )
 
     if (showFullscreen) {
@@ -111,7 +114,8 @@ fun InteractiveMindMapCanvas(
                     .padding(10.dp),
                 isFullscreen = true,
                 onToggleFullscreen = { showFullscreen = false },
-                onAddChildToNode = onAddChildToNode
+                onAddChildToNode = onAddChildToNode,
+                onDeleteNode = onDeleteNode
             )
         }
     }
@@ -123,7 +127,8 @@ private fun MindMapCanvasSurface(
     modifier: Modifier,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    onAddChildToNode: ((String) -> Unit)?
+    onAddChildToNode: ((String) -> Unit)?,
+    onDeleteNode: ((MindMapNode) -> Unit)?
 ) {
     val colors = MeetaryThemeTokens.colors
     val strings = LocalAppStrings.current
@@ -390,29 +395,69 @@ private fun MindMapCanvasSurface(
                                 color = colors.inkMuted
                             )
                         }
-                        if (onAddChildToNode != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                onClick = { onAddChildToNode(picked.id) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = colors.accentSoft
+                        val canDeletePicked = onDeleteNode != null && picked.id != root.id
+                        if (onAddChildToNode != null || canDeletePicked) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = colors.terracotta,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = strings.addNodeShortCta,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.terracotta
-                                    )
+                                if (onAddChildToNode != null) {
+                                    Surface(
+                                        onClick = { onAddChildToNode(picked.id) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = colors.accentSoft
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = colors.terracotta,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.addNodeShortCta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.terracotta,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                                if (canDeletePicked) {
+                                    Surface(
+                                        onClick = {
+                                            selectedNode = null
+                                            onDeleteNode?.invoke(picked)
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = colors.errorContainer
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = LucideIcons.Trash2,
+                                                contentDescription = strings.deleteMindMapNodeCta,
+                                                tint = colors.error,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.deleteMindMapNodeCta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.error,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -68,6 +68,22 @@ class DocumentBreakdownViewModel(
         }
     }
 
+    fun deleteMindMapNode(nodeId: String, deletedMessage: String) {
+        viewModelScope.launch {
+            if (container.repository.deleteMindMapNode(docId, nodeId)) {
+                eventsChannel.send(DocumentDetailEvent.ShowMessage(deletedMessage))
+            }
+        }
+    }
+
+    fun deleteBrainstormItem(index: Int, deletedMessage: String) {
+        viewModelScope.launch {
+            if (container.repository.deleteBrainstormItem(docId, index)) {
+                eventsChannel.send(DocumentDetailEvent.ShowMessage(deletedMessage))
+            }
+        }
+    }
+
     fun assignToProject(projectId: String?) {
         viewModelScope.launch {
             container.repository.assignDocumentToProject(docId, projectId)

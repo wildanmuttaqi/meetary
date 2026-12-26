@@ -360,6 +360,16 @@ interface AppStrings {
     val compactRecordShortCta: String
     val compactUploadShortCta: String
     val searchDocumentsPlaceholder: String
+
+    // v1.11.0: Mind Map & Brainstorming delete actions
+    val removeFromMindMapCta: String
+    val removedFromMindMapSnackbar: String
+    val deleteMindMapNodeCta: String
+    val deleteMindMapBranchTitle: String
+    val deleteMindMapBranchBody: (childCount: Int) -> String
+    val deletedMindMapNodeSnackbar: String
+    val deleteBrainstormItemCta: String
+    val deletedBrainstormItemSnackbar: String
 }
 
 @Immutable
@@ -733,6 +743,17 @@ object IndonesianStrings : AppStrings {
     override val compactRecordShortCta = "Rekam"
     override val compactUploadShortCta = "Unggah"
     override val searchDocumentsPlaceholder = "Cari judul dokumen, file, atau ringkasan"
+
+    override val removeFromMindMapCta = "Hapus dari Mind Map"
+    override val removedFromMindMapSnackbar = "Ide dihapus dari Mind Map."
+    override val deleteMindMapNodeCta = "Hapus"
+    override val deleteMindMapBranchTitle = "Hapus cabang Mind Map?"
+    override val deleteMindMapBranchBody: (childCount: Int) -> String = { c ->
+        "Cabang ini beserta $c sub-cabang di bawahnya akan dihapus dari Mind Map."
+    }
+    override val deletedMindMapNodeSnackbar = "Cabang dihapus dari Mind Map."
+    override val deleteBrainstormItemCta = "Hapus pertanyaan"
+    override val deletedBrainstormItemSnackbar = "Pertanyaan brainstorming dihapus."
 }
 
 @Immutable
@@ -1106,6 +1127,18 @@ object EnglishStrings : AppStrings {
     override val compactRecordShortCta = "Record"
     override val compactUploadShortCta = "Upload"
     override val searchDocumentsPlaceholder = "Search document title, filename, or summary"
+
+    override val removeFromMindMapCta = "Remove from Mind Map"
+    override val removedFromMindMapSnackbar = "Idea removed from Mind Map."
+    override val deleteMindMapNodeCta = "Delete"
+    override val deleteMindMapBranchTitle = "Delete Mind Map branch?"
+    override val deleteMindMapBranchBody: (childCount: Int) -> String = { c ->
+        if (c == 1) "This node and 1 sub-node under it will be removed from the Mind Map."
+        else "This node and $c sub-nodes under it will be removed from the Mind Map."
+    }
+    override val deletedMindMapNodeSnackbar = "Node removed from Mind Map."
+    override val deleteBrainstormItemCta = "Delete question"
+    override val deletedBrainstormItemSnackbar = "Brainstorming question removed."
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =
